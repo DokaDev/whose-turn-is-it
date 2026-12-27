@@ -1,6 +1,6 @@
 # What goes wrong in which way
 
-The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 71 tries was the same in each, the numbers are the range over the boots.
+The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 77 tries was the same in each, the numbers are the range over the boots.
 
 ## Outcome
 
@@ -11,6 +11,8 @@ The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 
 | the same with interrupts off around it | - | - | right |
 | the same with switching held back | - | - | right |
 | registers and flags at the next turn | unchanged (what a call preserves) | unchanged (what a call preserves) | unchanged (all) |
+| two tasks with different rounding, control words not saved | each finds that of the other | each finds that of the other | - |
+| the same, `MXCSR` and the x87 control word saved | unchanged | unchanged | - |
 | tasks that sleep | none too early | none too early | none too early |
 | a stack is used again after its task ended | contents unchanged | contents unchanged | contents unchanged |
 | a task runs over its stack | double fault names it | double fault names it | double fault names it |
