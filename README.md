@@ -3,7 +3,7 @@
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
 
-2026-12-27: started. The kernel starts and reports exceptions, there are no tasks yet.
+2026-12-27: started. The kernel starts and reports exceptions, there are no tasks yet. The part that decides whose turn it is works as an ordinary program.
 
 ## Questions
 
@@ -28,8 +28,15 @@ From the notes of [first-light](https://github.com/DokaDev/first-light) and [fau
 
 What is to be tried and how: [plan.md](docs/plan.md).
 
+## From trying
+
+Whose turn it is, as an ordinary program, compared with a second version after each of several million calls:
+
+- With tasks that never give up, the times they had are never more than one turn apart, for 2, 3, 8 and 50 tasks.
+- That holds only while ticks come on time. A turn counts from when it really began, and nobody pays back what they had too much. With two tasks and every second tick late by a tenth of a turn, always for the same task, they were 96 turns apart after 1000 rounds.
+
 ## To repeat
 
-Needs podman and make, and the submodule: `git submodule update --init`. `make check` checks and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg` does it without KVM.
+Needs podman and make, and the submodule: `git submodule update --init`. `make check` runs the tests and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg` does it without KVM.
 
 GPL-2.0-or-later.

@@ -47,5 +47,5 @@ jobs:
           path: toolchain.tar
           key: ${{ steps.image.outputs.cache-primary-key }}
 
-      - name: Format, lints, every run of the kernel
+      - name: Format, lints, tests, every run of the kernel
         run: make check
