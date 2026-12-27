@@ -48,3 +48,45 @@ The short sequences used a turn of one unit of time. No task can wake in the mid
 With these values it takes about three minutes.
 
 An argument restricts it to the mistakes with that text in their name. The list of mistakes and the reasons for those without effect are in the script. It fails if any other mistake is not noticed, or if a mistake no longer fits the code.
+
+## Measuring
+
+A mistake in code that measures gives a number that looks like any other. Each one was put in alone and the part of the kernel that has it was booted with KVM.
+
+| Part of `kernel/src/measure/` | Mistakes | Noticed by the boot | Seen only next to other boots | Not seen |
+|---|---|---|---|---|
+| one switch, giving up | 16 | 10 | 4 | 2 |
+| what is added | 7 | 6 | 1 | 0 |
+| caches | 8 | 8 | 0 | 0 |
+| protection | 7 | 3 | 2 | 2 |
+| the interrupt of the timer | 6 | 5 | 1 | 0 |
+| the length of a turn | 9 | 8 | 0 | 1 |
+| all | 53 | 40 | 8 | 5 |
+
+The boot notices them by checks that need no known time: the same number found in two ways, how often something was done, where a switch comes from, what an instruction left out, whether every line was read. Nine of the 40 are noticed only by checks that were added because of them.
+
+Seen only next to other boots, because the right time depends on the CPU:
+
+| Mistake | With it | Without |
+|---|---|---|
+| no fence around reading the clock, in two parts | an addition takes 10 ns | 20 ns, and the clock goes on in steps of 10 |
+| the value for 99 % is the one for 90 % | 74 ns | 148 to 226 ns |
+| a line is printed between two tries | a switch takes 2.9 ns | 1.45 to 1.5 ns |
+| the timer is not set although the row says so | 24 ns | 9 µs |
+| the page table is not written in the switch | 2.8 ns | 95 to 112 ns |
+| the lock of an addition left out | 0.35 ns | 1.55 to 1.6 ns |
+| the CPU computes instead of halting, 1 ms | 16.5 µs | 36 to 44 µs |
+
+So numbers are only used from several boots that agree.
+
+Not seen:
+
+| Mistake | Why |
+|---|---|
+| one of two fences left out | The difference is not larger than between two boots |
+| no tries to warm up | A few slow ones among thousands move neither the median nor the 99 % |
+| an addition as the compiler likes it, not in three instructions | The same times. The instructions were not compared |
+| the protection ends before the addition | The same |
+| waits up to 200 µs count as work, not up to 2 | Another task in between is found in another way, so this is only about what the real machine takes |
+
+An error that was not put in on purpose came out as well: a run of tasks left the timer set, and its interrupt could come into the next measurement.
