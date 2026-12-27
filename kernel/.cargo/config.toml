@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[build]
+target = "x86_64-unknown-none"
+
+# The target makes a static PIE by default. The loader takes ET_EXEC only.
+[target.x86_64-unknown-none]
+rustflags = ["-Crelocation-model=static", "-Clink-arg=-Tlink.ld"]

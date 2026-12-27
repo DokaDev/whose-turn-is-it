@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[package]
+name = "kernel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "GPL-2.0-or-later"
+publish = false
+
+# Each is a run that ends in the kernel's own report of one exception.
+[features]
+page-fault = []
+main-overflow = []
+
+# There is no test harness without an operating system.
+[[bin]]
+name = "kernel"
+test = false
+bench = false
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+# Not a member of the package in the repository root.
+[workspace]
