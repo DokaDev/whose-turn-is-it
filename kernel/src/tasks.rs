@@ -14,6 +14,7 @@ use crate::exceptions::set_handler;
 use crate::stacks::{Stack, TASKS};
 use crate::switch::{self, first, first_frame};
 use crate::timer;
+use crate::vectors::{self, Saved};
 
 const LOCKS: usize = 1;
 
@@ -89,6 +90,8 @@ struct Now {
     turns: [u64; TASKS],
     cuts: u64,
     halts: u64,
+    vectors: Saved,
+    uses_vectors: [bool; TASKS],
 }
 
 impl Now {
@@ -104,6 +107,8 @@ impl Now {
             turns: [0; TASKS],
             cuts: 0,
             halts: 0,
+            vectors: Saved::Never,
+            uses_vectors: [false; TASKS],
         }
     }
 
@@ -122,6 +127,32 @@ impl Now {
             timer::set(next);
             self.timer = Some(next);
         }
+    }
+
+    fn saves_vectors(&self, owner: usize) -> bool {
+        match self.vectors {
+            Saved::Never => false,
+            Saved::ForUsers => owner != MAIN && self.uses_vectors[owner],
+            Saved::Always => true,
+        }
+    }
+
+    /// What all forms do before the stack changes. Returns where the stack pointer has to be kept and
+    /// the one to go on with.
+    fn hand_over(&mut self, from: usize, to: usize) -> (*mut u64, u64) {
+        if to != MAIN {
+            self.turns[to] += 1;
+        }
+        if self.saves_vectors(from) {
+            vectors::save(from);
+        }
+        if self.saves_vectors(to) {
+            vectors::load(to);
+        }
+        (
+            STACK_POINTERS[from].as_ptr(),
+            STACK_POINTERS[to].load(Relaxed),
+        )
     }
 }
 
@@ -150,6 +181,18 @@ pub fn begin(way: Way, turn: u64) {
     *NOW.borrow() = Now::new(way, turn);
 }
 
+/// After `begin`. Without it they are never saved.
+pub fn save_vectors(saved: Saved) {
+    let _off = InterruptsOff::new();
+    NOW.borrow().vectors = saved;
+}
+
+/// The task with this number uses vector registers.
+pub fn uses_vectors(task: usize) {
+    let _off = InterruptsOff::new();
+    NOW.borrow().uses_vectors[task] = true;
+}
+
 /// Starts a task with this number, behind all that are ready. The number must be free.
 pub fn start(task: usize, work: fn(u64), argument: u64) -> Result<(), Error> {
     let _off = InterruptsOff::new();
@@ -164,6 +207,7 @@ pub fn start(task: usize, work: fn(u64), argument: u64) -> Result<(), Error> {
     // SAFETY: the number was free, so the CPU has left the stack for good.
     let stack_pointer = unsafe { make(Stack::Task(task), first_turn) };
     STACK_POINTERS[task].store(stack_pointer, Relaxed);
+    vectors::reset(task);
     Ok(())
 }
 
@@ -241,7 +285,7 @@ pub fn run(limit: u64) -> Ran {
 /// caller has its next turn.
 fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
     let _off = InterruptsOff::new();
-    let (way, from, to) = {
+    let (way, (save, load)) = {
         let mut now = NOW.borrow();
         now.stack_was_left();
         let from = now.queue.running();
@@ -253,18 +297,12 @@ fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
             now.ended = Some(from);
         }
         now.set_timer();
-        if let Some(to) = to
-            && Some(to) != from
-        {
-            now.turns[to] += 1;
+        if from == to {
+            return;
         }
-        (now.way, from.unwrap_or(MAIN), to.unwrap_or(MAIN))
+        let pointers = now.hand_over(from.unwrap_or(MAIN), to.unwrap_or(MAIN));
+        (now.way, pointers)
     };
-    if from == to {
-        return;
-    }
-    let save = STACK_POINTERS[from].as_ptr();
-    let load = STACK_POINTERS[to].load(Relaxed);
     // SAFETY: the library returns a task that waits in the same function, was cut off in the form
     // that goes with it, or is new. It returns `None` only if there is the main stack, which called
     // `run`. Interrupts are off.
@@ -276,8 +314,8 @@ fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
     }
 }
 
-/// The interrupt of the timer. Returns who loses the CPU and who gets it, if it changes.
-fn tick() -> Option<(usize, usize)> {
+/// The interrupt of the timer. If the CPU goes to somebody else, returns what `hand_over` does.
+fn tick() -> Option<(*mut u64, u64)> {
     // Before the switch: the next task runs outside of this interrupt.
     timer::end_of_interrupt();
     let mut now = NOW.borrow();
@@ -288,7 +326,7 @@ fn tick() -> Option<(usize, usize)> {
     let time = cpu::now();
     if time >= now.limit {
         now.limit_reached = true;
-        return Some((from, MAIN));
+        return Some(now.hand_over(from, MAIN));
     }
     if now.way == Way::Asked && now.queue.next_tick().is_some_and(|next| next <= time) {
         MARK.store(true, Relaxed);
@@ -308,24 +346,23 @@ fn tick() -> Option<(usize, usize)> {
         return None;
     }
     now.cuts += 1;
-    now.turns[to] += 1;
-    Some((from, to))
+    Some(now.hand_over(from, to))
 }
 
 pub extern "C" fn tick_switch_inside() {
-    if let Some((from, to)) = tick() {
-        let save = STACK_POINTERS[from].as_ptr();
+    if let Some((save, load)) = tick() {
         // SAFETY: as in `change`.
-        unsafe { switch::switch(save, STACK_POINTERS[to].load(Relaxed)) };
+        unsafe { switch::switch(save, load) };
     }
 }
 
 pub extern "C" fn tick_other_frame(frame: u64) -> u64 {
     match tick() {
         None => frame,
-        Some((from, to)) => {
-            STACK_POINTERS[from].store(frame, Relaxed);
-            STACK_POINTERS[to].load(Relaxed)
+        Some((save, load)) => {
+            // SAFETY: the place for the stack pointer of the task that was cut off.
+            unsafe { save.write(frame) };
+            load
         }
     }
 }
