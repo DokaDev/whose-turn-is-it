@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Everything in `make check` on every push. The kernel is built, not booted.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DEV_LIMITS: "no" # the runner is ours alone, and its user may not be allowed to set them
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore the toolchain container
+        id: image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain.tar
+          key: toolchain-${{ hashFiles('container/Containerfile') }}
+
+      - name: Load or build the container
+        run: |
+          [ ! -f toolchain.tar ] || podman load --quiet --input toolchain.tar
+          ./dev true
+          [ -f toolchain.tar ] || podman save --quiet --output toolchain.tar \
+            "$(podman images --format '{{.Repository}}:{{.Tag}}' | grep whose-turn-is-it-tools)"
+
+      - name: Save the toolchain container
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: toolchain.tar
+          key: ${{ steps.image.outputs.cache-primary-key }}
+
+      - name: Format, lints, every run of the kernel
+        run: make check
