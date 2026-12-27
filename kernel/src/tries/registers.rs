@@ -14,7 +14,7 @@ use crate::tasks::{self, End, Way};
 use crate::timer;
 use crate::vectors::Saved;
 
-use super::{LIMIT_US, TURN_US, compute_until, report, unless_time_is_over};
+use super::{LIMIT_US, TURN_US, compute_until, cooperate, report, unless_time_is_over};
 
 static CHANGED: AtomicU64 = AtomicU64::new(0);
 /// How often another task had the CPU while the known values were in the registers.
@@ -229,6 +229,52 @@ fn rounds_in(microseconds: u64) -> u64 {
     ROUNDS * timer::from_us(microseconds) / (cpu::now() - start)
 }
 
+/// Two tasks that round differently, and only give up or look at the mark. If the control registers are
+/// not saved, one has to find the rounding of the other.
+pub fn rounding(way: Way, saved: Saved) -> bool {
+    static CHANGED_X87: AtomicU64 = AtomicU64::new(0);
+
+    fn round(way: u64) {
+        let own = known::control(1 + tasks::running() as u64);
+        while more_wanted() {
+            known::set_control(own);
+            let before = own_turns();
+            cooperate(Way::ALL[way as usize]);
+            let changed = known::read_control() ^ own;
+            COMPARED.fetch_add(own_turns() - before, Relaxed);
+            CHANGED.fetch_add(u64::from(changed as u32 != 0), Relaxed);
+            CHANGED_X87.fetch_add(u64::from(changed >> 32 != 0), Relaxed);
+        }
+    }
+
+    tasks::begin(way, timer::from_us(TURN_US));
+    tasks::save_vectors(saved);
+    for task in 0..2 {
+        tasks::start(task, round, way as u64).expect("a free number");
+        tasks::uses_vectors(task);
+    }
+    WANTED.store(20, Relaxed);
+    let ran = tasks::run(timer::from_us(LIMIT_US));
+    let [changed, changed_x87, compared] =
+        [&CHANGED, &CHANGED_X87, &COMPARED].map(|counter| counter.swap(0, Relaxed));
+    let came_out = match (changed, changed_x87) {
+        (0, 0) => "unchanged",
+        (0, _) | (_, 0) => "one_of_two_changed",
+        _ => "both_changed",
+    };
+    let expected = if saved == Saved::Never {
+        "both_changed"
+    } else {
+        "unchanged"
+    };
+    report(
+        format_args!("rounding way={way} saved={saved:?}"),
+        expected,
+        unless_time_is_over(ran.end, came_out),
+        format_args!("compared={compared} changed={changed} changed_x87={changed_x87}"),
+    )
+}
+
 /// Tasks that are cut off while known values are in their vector registers. Every second one uses
 /// none. If they are never saved, the values have to be gone, or this would not notice anything.
 pub fn vectors(way: Way, bits: u64, saved: Saved) -> bool {
@@ -239,9 +285,8 @@ pub fn vectors(way: Way, bits: u64, saved: Saved) -> bool {
         let mut turn = 0;
         while more_wanted() {
             let mut values: [u64; known::VECTOR_WORDS] = known::values(task, turn);
-            // Rounding differs from task to task. All exceptions are masked.
-            let rounding = task / 2 % 4;
-            values[64] = (0x1f80 | rounding << 13) | (0x037f | rounding << 10) << 32;
+            // Rounding differs from task to task.
+            values[64] = known::control(task / 2 % 4);
             let mut found = [0; known::VECTOR_WORDS];
             let keep = if bits == 128 {
                 known::vectors_128_over_time

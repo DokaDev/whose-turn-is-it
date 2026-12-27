@@ -182,11 +182,20 @@ impl Now {
         if to != MAIN {
             self.counts.turns[to] += 1;
         }
+        let all = self.way.cuts_off();
         if self.saves_vectors(from) {
-            vectors::save(from);
+            if all {
+                vectors::save(from);
+            } else {
+                vectors::save_control(from);
+            }
         }
         if self.saves_vectors(to) {
-            vectors::load(to);
+            if all {
+                vectors::load(to);
+            } else {
+                vectors::load_control(to);
+            }
         }
         (
             STACK_POINTERS[from].as_ptr(),

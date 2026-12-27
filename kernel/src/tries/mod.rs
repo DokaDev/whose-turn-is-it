@@ -55,6 +55,11 @@ pub fn all() -> (usize, usize) {
         count(stacks::used_again(way));
         count(stacks::overflow(way));
     }
+    for way in Way::ALL.into_iter().filter(|way| !way.cuts_off()) {
+        for saved in [Saved::Never, Saved::ForUsers, Saved::Always] {
+            count(registers::rounding(way, saved));
+        }
+    }
     for way in Way::ALL.into_iter().filter(|way| way.cuts_off()) {
         for bits in [128, 256] {
             for saved in [Saved::Never, Saved::ForUsers, Saved::Always] {

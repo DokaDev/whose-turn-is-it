@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Known values in registers, and what is in them later.
 
-use core::arch::naked_asm;
+use core::arch::{asm, naked_asm};
 use core::array;
 
 /// Different for each owner, turn and register, in all bits. The factor is odd, so no two products
@@ -140,6 +140,28 @@ pub extern "C" fn over_time(values: &[u64; 16], found: &mut [u64; 16]) {
         "popfq",
         "ret",
     )
+}
+
+/// The two control registers as `vectors_over_time` has them in its last word: this rounding, and all
+/// exceptions masked.
+pub fn control(rounding: u64) -> u64 {
+    (0x1f80 | rounding << 13) | (0x037f | rounding << 10) << 32
+}
+
+pub fn set_control(word: u64) {
+    // SAFETY: the kernel does not calculate with these registers, and no exception is turned on.
+    unsafe {
+        asm!("ldmxcsr [{0}]", "fldcw [{0} + 4]", in(reg) &word, options(nostack, preserves_flags));
+    }
+}
+
+pub fn read_control() -> u64 {
+    let mut word = 0_u64;
+    // SAFETY: writes 6 of the 8 bytes.
+    unsafe {
+        asm!("stmxcsr [{0}]", "fnstcw [{0} + 4]", in(reg) &mut word, options(nostack, preserves_flags));
+    }
+    word
 }
 
 /// Words of `vectors_over_time`: 16 registers of up to 256 bits, then the two control registers.

@@ -74,10 +74,12 @@ pub fn start() -> bool {
 pub fn reset(owner: usize) {
     /// All exceptions masked, rounding to the nearest.
     const CONTROL: u64 = 0x1f80;
+    const CONTROL_X87: u64 = 0x037f;
     let words = &AREAS[owner].0;
     // The bits that say which parts are there are 0 as well. Then `xrstor` gives the parts their
-    // first values, but takes the control register from here.
+    // first values, but takes the control register from here. `load_control` takes both.
     words.iter().for_each(|word| word.store(0, Relaxed));
+    words[0].store(CONTROL_X87, Relaxed);
     words[3].store(CONTROL, Relaxed);
 }
 
@@ -92,5 +94,21 @@ pub fn load(owner: usize) {
     // SAFETY: the area was written by `reset` or `save`. The kernel itself keeps nothing in them.
     unsafe {
         asm!("xrstor64 [{}]", in(reg) &AREAS[owner], in("eax") PARTS, in("edx") 0, options(nostack, preserves_flags));
+    }
+}
+
+/// Only the two control registers, in the same places as `save`. That is enough for code that calls a
+/// switch: a call may change all the rest, but has to leave the way of rounding as it was.
+pub fn save_control(owner: usize) {
+    // SAFETY: as in `save`.
+    unsafe {
+        asm!("fnstcw [{0}]", "stmxcsr [{0} + 24]", in(reg) &AREAS[owner], options(nostack, preserves_flags));
+    }
+}
+
+pub fn load_control(owner: usize) {
+    // SAFETY: as in `load`.
+    unsafe {
+        asm!("fldcw [{0}]", "ldmxcsr [{0} + 24]", in(reg) &AREAS[owner], options(nostack, preserves_flags));
     }
 }
