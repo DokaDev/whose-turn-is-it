@@ -1,0 +1,35 @@
+# whose-turn-is-it
+
+Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
+Both ways run in the same kernel, with the same tasks.
+
+2026-12-27: started. Nothing is tried yet.
+
+## Questions
+
+- What goes wrong when tasks give up the CPU only by themselves, and what when a timer cuts them off at any instruction?
+- Is there something between the two: the timer only leaves a mark, and the task looks at it where it suits?
+- What does a switch cost? Which registers have to be saved in each case, and what do vector registers and other page tables add?
+- How much slower is a task right after its turn begins, because the caches hold the data of the others?
+- How long should a turn be? Short turns cost more switches, long ones let the others wait.
+- What has to be protected once a switch can come anywhere, and how can a missing protection be found without waiting for bad luck?
+
+Not looked at: priorities, more than one CPU, programs outside the kernel, waiting for devices.
+
+## Known before the start
+
+From the notes of [first-light](https://github.com/DokaDev/first-light) and [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose):
+
+- The loader enters the kernel with interrupts off and without an interrupt table. Interrupt controllers and timers are as the firmware left them.
+- It does not map the registers of devices.
+- It does not map gaps between the segments of the kernel image. A page left out below a stack is a guard page.
+- A stack that runs over ends in a double fault, and the handler of that needs a stack of its own.
+- Some instructions make the CPU leave the virtual machine. Two of them took 15 to 35 µs here, a change of one page table entry less than 0.1 µs. Setting a timer and ending an interrupt may be of that kind.
+
+What is to be tried and how: [plan.md](docs/plan.md).
+
+## To repeat
+
+Needs podman, and the submodule: `git submodule update --init`. There is only the container with the tools so far: `./dev <command>`.
+
+GPL-2.0-or-later.

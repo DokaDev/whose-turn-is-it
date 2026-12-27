@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Run a command inside the pinned toolchain container: ./dev make test
+# CPU and memory are capped so a build never starves the rest of the machine;
+# DEV_CPUS and DEV_MEMORY change the caps, DEV_LIMITS=no drops them.
+set -eu
+root=$(cd "$(dirname "$0")" && pwd)
+hash=$(sha256sum "$root/container/Containerfile" | cut -c1-12)
+image=localhost/whose-turn-is-it-tools:$hash
+cpus=${DEV_CPUS:-4}
+memory=${DEV_MEMORY:-3g}
+build_limits="--memory $memory --cpu-period 100000 --cpu-quota $((cpus * 100000))"
+run_limits="--memory $memory --cpus $cpus --pids-limit 1024"
+[ "${DEV_LIMITS:-yes}" = yes ] || build_limits="" run_limits=""
+
+if ! podman image exists "$image"; then
+    echo "dev: building $image (first run only)" >&2
+    # shellcheck disable=SC2086
+    podman build $build_limits -t "$image" "$root/container" >&2
+fi
+[ "$#" -gt 0 ] || set -- bash
+
+tty=""
+[ ! -t 0 ] || [ ! -t 1 ] || tty="-t"
+kvm=""
+[ ! -w /dev/kvm ] || kvm="--device=/dev/kvm"
+
+mkdir -p "$root/build/cache"
+# shellcheck disable=SC2086
+exec podman run --rm --init -i $tty --network=none $kvm $run_limits \
+    -v "$root:/work:z" -w /work \
+    -e CARGO_HOME=/work/build/cache/cargo -e CARGO_TARGET_DIR=/work/build/target -e PYTHONDONTWRITEBYTECODE=1 \
+    "$image" "$@"
