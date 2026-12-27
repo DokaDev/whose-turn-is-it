@@ -63,13 +63,13 @@ A mistake in code that measures gives a number that looks like any other. Each o
 | the length of a turn | 9 | 8 | 0 | 1 |
 | all | 53 | 40 | 8 | 5 |
 
-The boot notices them by checks that need no known time: the same number found in two ways, how often something was done, where a switch comes from, what an instruction left out, whether every line was read. Nine of the 40 are noticed only by checks that were added because of them.
+The boot notices them by checks that need no known time: the same number found in two ways, how often something was done, where a switch comes from, what an instruction left out, whether every line was read. Ten of the 40 are noticed only by checks that were added because of them.
 
 Seen only next to other boots, because the right time depends on the CPU:
 
 | Mistake | With it | Without |
 |---|---|---|
-| no fence around reading the clock, in two parts | an addition takes 10 ns | 20 ns, and the clock goes on in steps of 10 |
+| no fence around reading the clock, in two parts | 10 ns for one addition between two looks at the clock | 20 ns. The clock goes on in steps of 10 |
 | the value for 99 % is the one for 90 % | 74 ns | 148 to 226 ns |
 | a line is printed between two tries | a switch takes 2.9 ns | 1.45 to 1.5 ns |
 | the timer is not set although the row says so | 24 ns | 9 µs |
