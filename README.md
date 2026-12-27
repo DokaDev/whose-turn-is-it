@@ -3,7 +3,7 @@
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
 
-2026-12-27: started. In the kernel tasks give up the CPU, are asked by a mark, or are cut off by the timer. What goes wrong in each way has been tried, also cut off after every instruction. Mistakes in the kernel and all measurements are still to come.
+2026-12-27: started. In the kernel tasks give up the CPU, are asked by a mark, or are cut off by the timer. What goes wrong in each way has been tried, also cut off after every instruction. The measuring code is there. Mistakes in the kernel and the numbers are still to come.
 
 ## Questions
 
@@ -66,6 +66,6 @@ In the kernel, with KVM and without:
 
 ## To repeat
 
-Needs podman and make, and the submodule: `git submodule update --init`. `make check` runs the tests and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg` does it without KVM.
+Needs podman and make, and the submodule: `git submodule update --init`. `make check` runs the tests and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg` does it without KVM. `make measure` prints times instead of tries, one line for each row: [mod.rs](kernel/src/measure/mod.rs) says what is in it.
 
 GPL-2.0-or-later.
