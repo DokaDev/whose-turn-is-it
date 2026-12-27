@@ -3,7 +3,7 @@
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
 
-2026-12-27: started. The kernel starts and reports exceptions, there are no tasks yet. The part that decides whose turn it is works as an ordinary program.
+2026-12-27: started. Tasks give up the CPU by themselves, there is no timer yet.
 
 ## Questions
 
@@ -44,6 +44,12 @@ Whose turn it is, as an ordinary program, compared with a second version after e
 
 - With tasks that never give up, the times they had are never more than one turn apart, for 2, 3, 8 and 50 tasks.
 - That holds only while ticks come on time. A turn counts from when it really began, and nobody pays back what they had too much. With two tasks and every second tick late by a tenth of a turn, always for the same task, they were 96 turns apart after 1000 rounds.
+
+In the kernel, with KVM and without:
+
+- 8 tasks that give up 1000 to 8000 times each, end at different times and are started a second time: 72000 turns in the right order, no register changed.
+- Comparing registers around "give up" does not test the switch. With two registers swapped in it the boot hung without a word about registers: the compiler's own code between the task and the switch uses them too. The registers have to be compared with nothing but the switch in between.
+- A task that runs over its stack ends in a double fault, and the address on the guard page says which task it was.
 
 ## To repeat
 
