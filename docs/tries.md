@@ -1,6 +1,6 @@
 # What goes wrong in which way
 
-The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 77 tries was the same in each, the numbers are the range over the boots.
+The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 88 tries was the same in each, the numbers are the range over the boots.
 
 ## Outcome
 
@@ -10,6 +10,7 @@ The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 
 | all add to one number: read, add, write | right | right | 68 to 87 % lost |
 | the same with interrupts off around it | - | - | right |
 | the same with switching held back | - | - | right |
+| the same, started again from the read if it was cut off inside | - | - | right |
 | registers and flags at the next turn | unchanged (what a call preserves) | unchanged (what a call preserves) | unchanged (all) |
 | two tasks with different rounding, control words not saved | each finds that of the other | each finds that of the other | - |
 | the same, `MXCSR` and the x87 control word saved | unchanged | unchanged | - |
@@ -31,9 +32,25 @@ Only cutting off:
 | the tick comes just before the halt, `STI; HLT` | the CPU wakes up |
 | the same with one instruction in between | the tick is lost for the halt. Only the next interrupt, 48 ms later, ends it |
 
+Asked first, and cut off if the mark is still there at the next tick:
+
+| Try | Outcome |
+|---|---|
+| one task never looks | the next one runs after two ticks, 2.1 to 2.2 ms |
+| 3 tasks that look every 1/8 of a turn, 0.1 s | not cut off once in 86 to 96 turns |
+| 3 tasks that never look, 0.1 s | cut off at the end of every turn |
+
+Four tasks want the same lock for 0.1 ms again and again, wait for it in a loop, and look at the mark only while they do not hold it. 0.2 s:
+
+| Way | Cut off while holding it | How often each task had the lock | Time spent waiting |
+|---|---|---|---|
+| cut off at once | at the end of nearly every turn of the first task | about 500, 0, 0, 0 | 75 to 77 % |
+| asked first | never | 466 to 515 each | 1 to 3 % |
+
 ## What the numbers say
 
 - About 100 cuts were enough to lose more than 100 million of 130 million additions. A task that is cut off between reading and writing comes back 7 turns later and writes its old number over everything the 7 others have added. So a single cut in the wrong place costs seven turns of work.
+- A lock that is held most of the time and waited for in a loop shuts the others out completely when tasks are cut off at once. The first task holds it at the end of every turn, so the other three find it taken, each for a whole turn. Being asked first avoids that here, because the task gives up at a place where it does not hold the lock.
 - Protection has its price in the same try. In 0.1 s there were 130 to 140 million additions without protection, 38 to 46 million with switching held back, 21 to 22 million with interrupts off. These boots were not made for measuring.
 - "The same share" is true for the number of turns. In time the tasks were up to 1.1 ms apart with KVM and up to 2.8 ms without, because ticks come late and nobody makes up for it.
 
@@ -46,13 +63,16 @@ Two tasks do the same work once. The first one is cut off after one instruction,
 | addition | 9 | 9 | 9 | 3 |
 | addition with interrupts off | 17 | 9 | 9 | 0 |
 | addition with switching held back | 31 | 31 | 31 | 0 |
+| the same, but the mark is looked at before the count goes down | 14 | 14 | 14 | 0, late at 1 |
+| addition, started again from the read | 9 | 9 | 9 | 0 |
 | addition with a lock, asleep while waiting | 161 | 37 | 37 | 0 |
 | addition with a lock, giving up while waiting | 16 | 16 | 16 | 0 |
 | giving up, with known values in the registers | 358 and 372 | 195 | 195 | 0 |
 
 - The numbers were the same in every boot, with KVM and without it, and for both forms. Only the last row has more instructions with "switch inside".
 - The three wrong places of the addition are those between reading and writing: after the read, the jump and the add.
-- It is complete for these six pieces of code and one cut in each. Two cuts in the same piece are not tried, nor the code that starts and ends a task.
+- Late: the first task was done with its work and still had the CPU, although its turn was over. The one place is between looking at the mark and counting down. How late is not seen here, because no further tick comes in this try.
+- It is complete for these eight pieces of code and one cut in each. Two cuts in the same piece are not tried, nor the code that starts and ends a task.
 
 After which instruction the debug exception comes, with the trap flag set before it:
 
