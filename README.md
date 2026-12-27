@@ -3,7 +3,7 @@
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
 
-2026-12-27: started. In the kernel tasks give up the CPU, are asked by a mark, or are cut off by the timer. What goes wrong in each way has been tried, also cut off after every instruction. The measuring code is there, the numbers are still to come.
+2026-12-27. In the kernel tasks give up the CPU, are asked by a mark, or are cut off by the timer. What goes wrong in each way has been tried, also cut off after every instruction. Times have been measured in a virtual machine only.
 
 ## Questions
 
@@ -64,6 +64,40 @@ In the kernel, with KVM and without:
 - What goes wrong in which way, 91 tries in one boot: [tries.md](docs/tries.md). Giving up and asked: one task that never looks keeps the CPU for good. Cut off: nobody can keep it, but an addition in memory is no longer right, and who waits in a loop for a lock whose holder was cut off loses a whole turn.
 - 100 cuts lost more than 100 million additions. A task that is cut off between reading and writing writes its old number over all that the others have added since.
 - With the trap flag a task can be cut off after each instruction of a piece of code, one after the other. An addition in memory was wrong at 3 of 9 places. With interrupts off, with switching held back and with a lock it was right at every place, and so was a call that gives up, at 195 places.
+
+## Measurements
+
+KVM on one core of an AMD CPU, in a virtual machine that runs in another one. Ten boots, all numbers and how they were taken: [measurements.md](docs/measurements.md).
+
+| What | Time |
+|---|---|
+| the switch alone, called | 1.7 ns |
+| a task gives up, with all that belongs to it | 23 ns |
+| the same through an interrupt, both forms | 95 ns |
+| all vector registers saved and loaded | 108 ns more |
+| other page tables | 96 ns more |
+| one tick of the timer, until the next task runs | 33 µs |
+
+| Turn | Lost, cut off | Lost, asked first | Wait for the next turn, 8 tasks |
+|---|---|---|---|
+| 0.1 ms | 28 % | 34 % | 0.9 to 1 ms |
+| 1 ms | 3.5 % | 4.3 % | 7.2 to 7.3 ms |
+| 10 ms | 0.4 %, calculated | 0.5 %, calculated | 70 ms |
+| 100 ms | 0.04 %, calculated | 0.05 %, calculated | 700 ms |
+
+- Nearly all of the 33 µs is the way out of the virtual machine and back, at least three times. The turn that is best here says nothing about a machine without that.
+- For these times it makes no difference which of the two forms cuts off.
+- What a task had in the caches can cost more than the tick: with 1 MiB for each of 8 tasks, read in an order that the CPU cannot guess, 0.94 ms at the start of each turn.
+- Holding switching back takes 1.9 ns, interrupts off and on 4.4.
+
+## Open
+
+- What a tick costs without a virtual machine, and so how short a turn can be there.
+- More than one CPU: whose turn it is on which, and what holding back means then.
+- Priorities, and tasks that wait for devices.
+- Why the second pass over 4 MiB stays slow when 8 tasks take turns.
+- Whether the time to wake up from a halt follows the limit up to which KVM waits in a loop. It fits, but the limit was not changed.
+- Finding a missing protection by cutting off after every instruction was done for pieces of up to 195 places. For a whole kernel it would take too long, and which places can be left out is not known.
 
 ## To repeat
 
