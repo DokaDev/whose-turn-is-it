@@ -51,7 +51,7 @@ An argument restricts it to the mistakes with that text in their name. The list 
 
 ## Kernel
 
-Each mistake was put in alone, the kernel was built and booted, with KVM and without. The tries of [tries.md](tries.md) had to notice it.
+Each mistake was put in alone, the kernel was built and booted with the tries of [tries.md](tries.md), with KVM and without. Noticed means: a try came out differently, a check in the kernel failed, an exception that nobody expected was reported, the CPU started again, or the boot did not end within its limit.
 
 | Part | Mistakes | Noticed | No effect | What noticed most of them first |
 |---|---|---|---|---|
@@ -62,7 +62,7 @@ Each mistake was put in alone, the kernel was built and booted, with KVM and wit
 | stacks | 7 | 6 | 1 | a check in the kernel, the CPU starts again |
 | vector registers | 14 | 14 | 0 | the way of rounding, comparing vector registers |
 | the timer and its controller | 8 | 7 | 1 | the limit of the boot |
-| whose turn, the mark, holding back, starting again | 17 | 16 | 1 | additions, a task that never gives up, a cut after every instruction |
+| whose turn, the mark, holding back, starting again | 17 | 16 | 1 | additions, a task that never gives up, a cut after every instruction, the limit of the boot |
 | what protects an addition in the tries | 3 | 3 | 0 | a cut after every instruction |
 | all | 99 | 96 | 3 | |
 
@@ -76,14 +76,14 @@ No effect:
 | the old interrupt controller is not touched | The firmware has masked all its lines already |
 | the mark of the run before is still there at the start | A run starts with a call that takes it away. Only the measuring code looks at it without that |
 
-- Half of the mistakes that a try or a check noticed were noticed within 1.7 s after the start of the kernel, 2.1 s without KVM, the last one after 11 s.
-- 13 with KVM and 12 without were noticed only because the boot did not end within its limit, 30 and 60 s. Most of them are about interrupts that stay off and a timer that is not set. Nothing says then what is wrong, only which try was the last to finish.
-- Not every boot has to go like this. Each mistake was booted once or twice with KVM and once without, and some need a cut at a certain place.
+- Of the mistakes that something else than the limit noticed, half were noticed within 1.7 s after the start of the kernel, 2.1 s without KVM, the last one after 11 s.
+- 13 with KVM and 12 without were noticed only because the boot did not end within its limit, 30 and 60 s. Most of them are about interrupts that stay off or a timer whose interrupt does not come. Nothing says then what is wrong, only which try was the last to finish.
+- Not every boot goes like this. Each mistake was booted at least twice with KVM and once without. Two were noticed first by something else in the second boot with KVM.
 - Not tried: two mistakes at once, more than one CPU, a machine that is not virtual.
 
 ### Holes in the tries
 
-At first 88 of 98 were noticed. The three without effect are among the ten others. For the other seven there are tries or checks now:
+At first 88 of 98 were noticed. One mistake was added later. The three without effect are among the ten others. For the other seven there are tries or checks now:
 
 - the timer is set to twice the time, or to one count too few
 - the kernel does not note that the timer has come
