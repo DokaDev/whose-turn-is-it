@@ -1,6 +1,6 @@
 # What goes wrong in which way
 
-The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 59 tries was the same in each, the numbers are the range over the boots.
+The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 71 tries was the same in each, the numbers are the range over the boots.
 
 ## Outcome
 
@@ -35,11 +35,35 @@ Only cutting off:
 - Protection has its price in the same try. In 0.1 s there were 130 to 140 million additions without protection, 38 to 46 million with switching held back, 21 to 22 million with interrupts off. These boots were not made for measuring.
 - "The same share" is true for the number of turns. In time the tasks were up to 1.1 ms apart with KVM and up to 2.8 ms without, because ticks come late and nobody makes up for it.
 
+## Cut off after every instruction
+
+Two tasks do the same work once. The first one is cut off after one instruction, the second one does all of its work, then the result is compared. This is repeated until the first one has been cut off at every place where an interrupt can come.
+
+| Work | Instructions | Places where an interrupt can come | Cut off there | Wrong result |
+|---|---|---|---|---|
+| addition | 9 | 9 | 9 | 3 |
+| addition with interrupts off | 17 | 9 | 9 | 0 |
+| addition with switching held back | 31 | 31 | 31 | 0 |
+| addition with a lock, asleep while waiting | 161 | 37 | 37 | 0 |
+| addition with a lock, giving up while waiting | 16 | 16 | 16 | 0 |
+| giving up, with known values in the registers | 358 and 372 | 195 | 195 | 0 |
+
+- The numbers were the same in every boot, with KVM and without it, and for both forms. Only the last row has more instructions with "switch inside".
+- The three wrong places of the addition are those between reading and writing: after the read, the jump and the add.
+- It is complete for these six pieces of code and one cut in each. Two cuts in the same piece are not tried, nor the code that starts and ends a task.
+
+After which instruction the debug exception comes, with the trap flag set before it:
+
+| Instruction | KVM on one AMD CPU | without KVM |
+|---|---|---|
+| `NOP`, `STI`, `POPFQ`, `IRETQ` | yes | yes |
+| `MOV SS`, `INT n` | no | no |
+| `HLT` | yes, at once: the CPU does not halt | yes, after the interrupt that ended the halt |
+
 ## Without KVM
 
 QEMU translates code in blocks and takes an interrupt only between two of them. With read, add and write in one block no addition was lost, in 132 million with 374 cuts. With KVM the same code lost 80 %. A jump between them makes two blocks, and then as much is lost without KVM too. So a try with the timer alone says nothing about races there unless the code has a jump in the right place.
 
 ## What is not covered
 
-- The timer cuts where it happens to come. That a protected piece of code is right at every place needs another way: [plan.md](plan.md), "Cut off after every instruction".
 - The kernel stops if a new task gets the stack that the CPU is on. With one CPU a task that starts another one is never on that stack, so this check has not been seen to notice anything.

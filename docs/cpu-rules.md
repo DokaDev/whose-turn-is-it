@@ -65,7 +65,7 @@ An instruction that starts with TF=1 is followed by a debug exception (#DB, vect
 | Instruction with TF=1 | #DB directly after it | An interrupt could come there |
 |---|---|---|
 | `POPFQ`, `IRETQ` that set TF | no, after the next one | yes |
-| `STI` with IF=0 before | Intel: yes, IF=1 in the frame. QEMU: yes. AMD: not clear | **no** |
+| `STI` with IF=0 before | Intel: yes, IF=1 in the frame. QEMU: yes. AMD: the manual is not clear; seen with KVM on one AMD CPU: yes | **no** |
 | `MOV SS` | no | no |
 | `INT n`, `INT3` | no: they clear TF, so the handler runs without steps. Its `IRETQ` sets TF again, so there is none at the place behind `INT n` either | yes, behind `INT n` |
 | `SYSCALL` | not if the mask register has the bit of TF: then it clears TF (Intel 2 SYSCALL) | not if the mask register has the bit of IF |
@@ -75,7 +75,7 @@ An instruction that starts with TF=1 is followed by a debug exception (#DB, vect
 
 Sources: Intel 3B §20.3.1.1, §20.3.1.4; Intel 3A §7.8.3; Intel 2 STI, REP; AMD 2 §13.1.4, §15.21.5. The place behind `INT n` follows from the rules for `INT n` and `IRETQ`.
 
-- `STI`, Intel: the instruction page says that `STI` does not hold back exceptions. KVM has a case for a single step that is due directly after `STI` ([vmx.c L1931-L1947](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/vmx/vmx.c#L1931-L1947)). AMD 2 §15.21.5 says that in the shadow after `STI` interrupts and "certain debug traps" are not recognized, without naming them. So this has to be tried.
+- `STI`, Intel: the instruction page says that `STI` does not hold back exceptions. KVM has a case for a single step that is due directly after `STI` ([vmx.c L1931-L1947](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/vmx/vmx.c#L1931-L1947)). AMD 2 §15.21.5 says that in the shadow after `STI` interrupts and "certain debug traps" are not recognized, without naming them. With KVM on one AMD CPU the #DB came directly after the `STI`. So this has to be tried.
 - Conclusion: IF=1 in the saved RFLAGS does not mean that an interrupt could have come at that place. A handler that takes #DB for a tick must leave out the place after an `STI` that turned interrupts on.
 - `HLT` without KVM: QEMU halts and does not look at the trap flag ([misc_helper.c L508-L516](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/system/misc_helper.c#L508-L516)).
 - `HLT` with KVM: the emulated `HLT` queues the #DB first ([x86.c L6240-L6241](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/x86.c#L6240-L6241)), then sees that something is waiting and does not halt ([L8759-L8764](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/x86.c#L8759-L8764)). `HLT` ends at once.
@@ -279,7 +279,7 @@ What leaves the machine, with nested paging, from [svm.c](https://github.com/tor
 
 ## Open
 
-- AMD, #DB directly after `STI` that turns interrupts on: the manual does not say.
+- AMD, #DB directly after `STI` that turns interrupts on: the manual does not say. It came inside a virtual machine; without one it was not tried.
 - AMD, rate of the timer count: not in volume 2.
 - The size and offset of each part of the `XSAVE` area on the machine in use: only from CPUID function 0Dh.
 - KVM on Intel was read only where a line above names it.
