@@ -10,6 +10,7 @@ check:
 	    cargo clippy --all-targets -- -D warnings && \
 	    cargo build --lib --target x86_64-unknown-none && \
 	    cargo test && \
+	    tests/kernel_mistakes.py list > /dev/null && \
 	    cd kernel && cargo fmt --check && \
 	    for run in "" $(RUNS) measure; do \
 	        cargo clippy --target-dir /work/build/target-kernel --features "$$run" -- -D warnings && \
