@@ -26,12 +26,12 @@ impl Protection {
     ];
 }
 
-static NUMBER: AtomicU64 = AtomicU64::new(0);
+pub static NUMBER: AtomicU64 = AtomicU64::new(0);
 
 /// In steps, because the compiler could make one instruction of it, and that cannot be cut. The jump
 /// changes nothing for a CPU. QEMU without KVM translates code in blocks that end at a jump, and takes
 /// interrupts only between two blocks: without it no addition was ever lost there.
-fn add_one() {
+pub fn add_one() {
     // SAFETY: only writes to the number, which any value fits.
     unsafe {
         asm!(

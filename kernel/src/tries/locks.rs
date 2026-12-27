@@ -25,7 +25,7 @@ pub enum Waiting {
 }
 
 impl Waiting {
-    fn take(self) {
+    pub fn take(self) {
         match self {
             Waiting::InALoop => while TAKEN.swap(true, Acquire) {},
             Waiting::GivingUp => {
@@ -37,7 +37,7 @@ impl Waiting {
         }
     }
 
-    fn give_back(self) {
+    pub fn give_back(self) {
         match self {
             Waiting::InALoop | Waiting::GivingUp => TAKEN.store(false, Release),
             Waiting::Asleep => tasks::unlock(0),
@@ -119,7 +119,7 @@ pub fn interrupt_wants_it(way: Way, interrupts_off: bool) -> bool {
     static GOT_IT: AtomicU64 = AtomicU64::new(0);
     static STOPPED_WAITING: AtomicU64 = AtomicU64::new(0);
 
-    fn want() {
+    fn want(_: u64) {
         let limit = cpu::now() + timer::from_us(WAITED_US);
         while TAKEN.swap(true, Acquire) {
             if cpu::now() > limit {

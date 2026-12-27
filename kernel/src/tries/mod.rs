@@ -6,6 +6,7 @@ mod locks;
 mod memory;
 mod registers;
 mod stacks;
+mod steps;
 mod time;
 
 use core::fmt;
@@ -45,6 +46,7 @@ pub fn all() -> (usize, usize) {
         as_expected += usize::from(result);
     };
     count(registers::giving_up());
+    steps::show_places();
     for way in Way::ALL {
         count(registers::general(way));
         count(time::asleep(way));
@@ -71,6 +73,9 @@ pub fn all() -> (usize, usize) {
         }
         for one_step in [true, false] {
             count(time::tick_before_halt(way, one_step));
+        }
+        for stretch in &steps::STRETCHES {
+            count(steps::cut_everywhere(way, stretch));
         }
     }
     (tries, as_expected)

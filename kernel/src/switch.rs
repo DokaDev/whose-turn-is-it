@@ -115,9 +115,11 @@ pub extern "C" fn timer_other_frame() {
         push_all!(),
         "cld",
         "mov rdi, rsp",
+        "mov rsi, [rsp + {registers} * 8]",
         "call {tick}",
         "mov rsp, rax",
         pop_all_and_return!(),
+        registers = const REGISTERS,
         tick = sym tasks::tick_other_frame,
     )
 }
@@ -130,6 +132,7 @@ pub extern "C" fn timer_switch_inside() {
         "push rax", "push rcx", "push rdx", "push rsi", "push rdi",
         "push r8", "push r9", "push r10", "push r11",
         "cld",
+        "mov rdi, [rsp + 9 * 8]",
         "call {tick}",
         "pop r11", "pop r10", "pop r9", "pop r8",
         "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",

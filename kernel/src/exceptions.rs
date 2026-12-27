@@ -12,6 +12,7 @@ use crate::tasks;
 
 /// Of the exceptions.
 const COUNT: usize = 32;
+pub const DEBUG: u64 = 1;
 pub const DOUBLE_FAULT: u64 = 8;
 #[cfg(feature = "page-fault")]
 pub const PAGE_FAULT: u64 = 14;
@@ -105,19 +106,24 @@ unsafe extern "C" {
 
 pub fn start() {
     for vector in 0..COUNT as u64 {
-        let stack = if vector == DOUBLE_FAULT {
-            segments::DOUBLE_FAULT_STACK
-        } else {
-            0
-        };
-        let entry = &raw const exception_entries as u64 + vector * 16;
-        set_gate(vector, entry, stack);
+        report(vector);
     }
     let table = Table::new(&GATES);
     // SAFETY: the table is static and all gates lead to the entries above.
     unsafe {
         asm!("lidt [{}]", in(reg) &table, options(readonly, nostack, preserves_flags));
     }
+}
+
+/// The exception ends in the report. So do all until `set_handler`.
+pub fn report(vector: u64) {
+    let stack = if vector == DOUBLE_FAULT {
+        segments::DOUBLE_FAULT_STACK
+    } else {
+        0
+    };
+    let entry = &raw const exception_entries as u64 + vector * 16;
+    set_gate(vector, entry, stack);
 }
 
 /// `handler` runs on the stack of what it interrupts, with interrupts off, and ends with `iretq`.

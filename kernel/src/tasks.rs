@@ -109,8 +109,11 @@ struct Now {
     since: u64,
     /// What `run` does when no task is ready, with interrupts off.
     halt: fn(),
-    /// Called at each interrupt of the timer, before anything else is looked at.
-    at_tick: Option<fn()>,
+    /// Called at each interrupt of the timer, before anything else is looked at, with the address of
+    /// the instruction before which it came.
+    at_tick: Option<fn(u64)>,
+    /// The timer is only set to the limit.
+    no_ticks: bool,
     vectors: Saved,
     uses_vectors: [bool; TASKS],
 }
@@ -135,6 +138,7 @@ impl Now {
             since: 0,
             halt: cpu::halt_until_interrupt,
             at_tick: None,
+            no_ticks: false,
             vectors: Saved::Never,
             uses_vectors: [false; TASKS],
         }
@@ -150,7 +154,10 @@ impl Now {
 
     /// Setting the timer leaves the virtual machine, so not again for the same time.
     fn set_timer(&mut self) {
-        let next = self.queue.next_tick().unwrap_or(u64::MAX).min(self.limit);
+        let next = match self.queue.next_tick() {
+            Some(next) if !self.no_ticks => next.min(self.limit),
+            _ => self.limit,
+        };
         if self.timer != Some(next) {
             timer::set(next);
             self.timer = Some(next);
@@ -253,9 +260,15 @@ pub fn halt_with(halt: fn()) {
 }
 
 /// After `begin`. Runs at each interrupt of the timer.
-pub fn at_tick(work: fn()) {
+pub fn at_tick(work: fn(u64)) {
     let _off = InterruptsOff::new();
     NOW.borrow().at_tick = Some(work);
+}
+
+/// After `begin`. The timer does not come at the end of a turn. Somebody else sends its interrupt.
+pub fn no_ticks() {
+    let _off = InterruptsOff::new();
+    NOW.borrow().no_ticks = true;
 }
 
 /// The task with this number uses vector registers.
@@ -404,13 +417,14 @@ fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
     unsafe { switch_in(way, save, load) };
 }
 
-/// The interrupt of the timer. If the CPU goes to somebody else, returns what `hand_over` does.
-fn tick() -> Option<(*mut u64, u64)> {
+/// The interrupt of the timer, before the instruction at this address. If the CPU goes to somebody
+/// else, returns what `hand_over` does.
+fn tick(address: u64) -> Option<(*mut u64, u64)> {
     // Before the switch: the next task runs outside of this interrupt.
     timer::end_of_interrupt();
     let at_tick = NOW.borrow().at_tick;
     if let Some(work) = at_tick {
-        work();
+        work(address);
     }
     let mut now = NOW.borrow();
     now.counts.ticks += 1;
@@ -445,15 +459,15 @@ fn tick() -> Option<(*mut u64, u64)> {
     Some(now.hand_over(time, from, to))
 }
 
-pub extern "C" fn tick_switch_inside() {
-    if let Some((save, load)) = tick() {
+pub extern "C" fn tick_switch_inside(address: u64) {
+    if let Some((save, load)) = tick(address) {
         // SAFETY: as in `change`.
         unsafe { switch::switch(save, load) };
     }
 }
 
-pub extern "C" fn tick_other_frame(frame: u64) -> u64 {
-    match tick() {
+pub extern "C" fn tick_other_frame(frame: u64, address: u64) -> u64 {
+    match tick(address) {
         None => frame,
         Some((save, load)) => {
             // SAFETY: the place for the stack pointer of the task that was cut off.
