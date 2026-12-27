@@ -48,6 +48,7 @@ Whose turn it is, as an ordinary program, compared with a second version after e
 
 - With tasks that never give up, the times they had are never more than one turn apart, for 2, 3, 8 and 50 tasks.
 - That holds only while ticks come on time. A turn counts from when it really began, and nobody pays back what they had too much. With two tasks and every second tick late by a tenth of a turn, always for the same task, they were 96 turns apart after 1000 rounds.
+- 101 mistakes were put into that code, one at a time. 99 were noticed, the other two change nothing that could be seen: [mistakes.md](docs/mistakes.md).
 
 In the kernel, with KVM and without:
 
