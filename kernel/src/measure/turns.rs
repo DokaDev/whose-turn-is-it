@@ -14,8 +14,8 @@
 //! what the real machine takes for itself. `apart` is how much the two times without a timer differ: a
 //! share smaller than that says nothing. `round_longer` is how much longer a round itself took, without what
 //! interrupts it: the same instructions, so the CPU did not run at the same speed all the time. The two shares
-//! differ by exactly that, and `by_time` is the one that does not depend on it. Up to 9 % have been seen
-//! while other programs ran on the machine. From 15 % on the boot fails.
+//! differ by exactly that, and `by_time` is the one that does not depend on it. Between 10 % less and 20 % more
+//! have been seen, also while other programs were nearly idle. The boot fails if the two shares are more than 15 apart.
 //!
 //! `SHARE <name> by_work=<%> by_time=<%> without_timer=<%> apart=<%> round_longer=<%> ticks=<n> turns=<n>`
 //!
