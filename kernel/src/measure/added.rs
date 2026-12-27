@@ -36,6 +36,9 @@ const WORDS: usize = 128;
 #[repr(align(64))]
 struct Area([AtomicU64; WORDS]);
 
+/// None of the values that the registers have.
+const MARK: u64 = 0x5555;
+
 /// One for each of two tasks.
 static AREAS: [Area; 2] = [const { Area([const { AtomicU64::new(0) }; WORDS]) }; 2];
 
@@ -197,6 +200,15 @@ fn halves(rows: &mut Rows) {
         Instruction::Xsave.save(0, WITHOUT_X87)
     });
     row(rows, "xrstor_without_x87", LESS, || load(0, WITHOUT_X87));
+    let x87 = &AREAS[0].0[WORD_OF_PART[0]];
+    let before = x87.swap(MARK, Relaxed);
+    Instruction::Xsave.save(0, WITHOUT_X87);
+    rows.check(
+        format_args!("vectors only=xsave_without_x87"),
+        "the word of x87",
+        x87.swap(before, Relaxed),
+        MARK,
+    );
     row(
         rows,
         "vmovdqu",
@@ -268,6 +280,10 @@ fn save_and_load(
         Used::Written256 | Used::Unchanged => 0b110,
     };
     rows.check(name, "parts in use", seen.in_use & expected, expected);
+    // That is what this instruction is there for. QEMU without KVM says that all parts are in use.
+    if instruction == Instruction::Xsaveopt && used == Used::Not && rows.exit.is_some() {
+        rows.check(name, "parts left out", seen.left_out, u64::from(parts));
+    }
     for task in [0, 1] {
         let words = WORD_OF_PART.map(|word| AREAS[task].0[word].load(Relaxed));
         rows.check(
@@ -294,9 +310,6 @@ struct Seen {
 
 impl Seen {
     fn now(instruction: Instruction, parts: u32, used: Used) -> Seen {
-        /// None of the values that the registers have.
-        const MARK: u64 = 0x5555;
-
         load(0, parts);
         used.turn();
         let words = &AREAS[0].0;
@@ -343,6 +356,7 @@ form!(
     BareTopTable,
     switch_top_table,
     first,
+    6,
     "bare_top_table",
     "as bare, and cr3 read and written; what is read next needs its translation again"
 );

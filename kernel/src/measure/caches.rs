@@ -116,12 +116,21 @@ fn find_direct_map(rows: &mut Rows) {
     let image = MEMORY.as_ptr() as u64;
     let physical = look_up(direct_map, top, image).physical;
     DISTANCE.store((direct_map + physical).wrapping_sub(image), Relaxed);
+    // The addresses that the tasks use.
+    let start = |pages| {
+        let reading = Reading {
+            kib: LARGEST_KIB,
+            order: Order::Chain,
+            pages,
+        };
+        memory(0, reading).as_ptr() as u64
+    };
     let mut wrong = 0;
     let mut small = 0;
-    for offset in (MARGIN * 8..(MARGIN + WORDS * TASKS) * 8).step_by(4096) {
-        let expected = physical + offset as u64;
-        let in_image = look_up(direct_map, top, image + offset as u64);
-        let in_direct_map = look_up(direct_map, top, direct_map + expected);
+    for offset in (0..(WORDS * TASKS * 8) as u64).step_by(4096) {
+        let expected = physical + (MARGIN * 8) as u64 + offset;
+        let in_image = look_up(direct_map, top, start(Pages::Small) + offset);
+        let in_direct_map = look_up(direct_map, top, start(Pages::Large) + offset);
         let same = in_image.physical == expected && in_direct_map.physical == expected;
         wrong += u64::from(!same || in_image.size != 4 << 10);
         small += u64::from(in_direct_map.size != 2 << 20);
@@ -147,13 +156,25 @@ fn memory(task: usize, Reading { kib, pages, .. }: Reading) -> &'static [AtomicU
 
 /// The first word of each line gets the number of the line that is next in the chain. The chain visits
 /// every line once and ends where it began: that is so for a power of two lines, a factor that is 1
-/// modulo 4, and an odd number that is added.
-fn make_chain(memory: &[AtomicU64]) {
+/// modulo 4, and an odd number that is added. Returns how many lines it has until it is back at the
+/// first one, without those that lie right behind the one before: the sum of what is read is the same
+/// for some shorter chains.
+fn make_chain(memory: &[AtomicU64]) -> usize {
     let lines = memory.len() / LINE;
     for line in 0..lines {
         let next = (line * 1_664_525 + 1_013_904_223) % lines;
         memory[line * LINE].store(next as u64, Relaxed);
     }
+    let (mut line, mut visited) = (0, 0);
+    for _ in 0..lines {
+        let next = memory[line * LINE].load(Relaxed) as usize;
+        visited += usize::from(next != line + 1);
+        line = next;
+        if line == 0 {
+            break;
+        }
+    }
+    visited
 }
 
 /// Reads so many lines of the chain from this one on. Returns the sum of what was read, and the next line.
@@ -213,7 +234,12 @@ fn longest_gap(order: Order, memory: &[AtomicU64]) -> u64 {
 }
 
 fn one_size(rows: &mut Rows, reading: Reading, tries: usize, counts: &[usize]) {
-    (0..TASKS).for_each(|task| make_chain(memory(task, reading)));
+    for task in 0..TASKS {
+        let memory = memory(task, reading);
+        let lines = (memory.len() / LINE) as u64;
+        let name = format_args!("read KiB={}", reading.kib);
+        rows.check(name, "lines in the chain", make_chain(memory) as u64, lines);
+    }
     let longest_gap = longest_gap(reading.order, memory(0, reading));
     for count in counts {
         one_count(rows, reading, tries, *count, longest_gap);

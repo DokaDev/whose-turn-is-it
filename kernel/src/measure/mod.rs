@@ -146,12 +146,28 @@ impl Rows {
             !is_kvm() || longer > 10 * empty.smallest,
             "no difference between leaving the virtual machine and staying"
         );
-        Rows {
+        let rows = Rows {
             info,
             empty,
             exit: is_kvm().then_some(longer),
             count: 0,
             failed: 0,
+        };
+        let known = (rows.left(0), rows.left(longer));
+        assert!(
+            !is_kvm() || known == ("no", "yes"),
+            "nothing and CPUID leave the virtual machine: {known:?}"
+        );
+        rows
+    }
+
+    /// Whether the virtual machine is left by work that takes so long.
+    fn left(&self, time: u64) -> &'static str {
+        match self.exit {
+            None => "none",
+            Some(exit) if time > exit / 2 => "yes",
+            Some(exit) if time > exit / 10 => "unclear",
+            Some(_) => "no",
         }
     }
 
@@ -180,17 +196,15 @@ impl Rows {
             return None;
         };
         let one = times.smallest.saturating_sub(self.empty.smallest) / at_once;
-        let one = match left {
-            Left::ByTime | Left::NotAsked => one,
-            Left::ByGap(longest) => longest,
+        let exit = match left {
+            Left::ByTime => self.left(one),
+            Left::ByGap(longest) => self.left(longest),
+            Left::NotAsked => "-",
         };
-        let (exit, half) = match self.exit {
-            _ if left == Left::NotAsked => ("-", None),
-            None => ("none", None),
-            Some(exit) if one > exit / 2 => ("yes", None),
-            Some(exit) if one > exit / 10 => ("unclear", None),
-            Some(exit) => ("no", (times.median < 10 * exit).then_some(exit / 2)),
-        };
+        let half = self
+            .exit
+            .filter(|all| exit == "no" && times.median < 10 * all)
+            .map(|all| all / 2);
         let outside = half.map(|half| {
             let sorted = SORTED.borrow();
             let longer = |time: &&u64| **time > times.median + half;
@@ -387,6 +401,16 @@ fn fill_after(tries: usize, mut before: impl FnMut(), mut work: impl FnMut()) {
         let start = time_stamp();
         work();
         record(number, time_stamp() - start);
+    }
+}
+
+/// A run of tasks leaves the timer set, and its interrupt may be waiting already. Without this it comes
+/// into what is measured next. Interrupts are off, and the timer has a handler if it was ever set.
+fn end_timer_of_last_run() {
+    // SAFETY: 0 stops the timer. The interrupt that waits comes after the `nop`.
+    unsafe {
+        timer::write(timer::INITIAL_COUNT, 0);
+        asm!("sti", "nop", "cli", options(nostack));
     }
 }
 

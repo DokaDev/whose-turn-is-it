@@ -12,12 +12,16 @@
 //!
 //! `without_timer` is the part of the time that is not between such looks although nothing interrupts:
 //! what the real machine takes for itself. `apart` is how much the two times without a timer differ: a
-//! share smaller than that says nothing.
+//! share smaller than that says nothing. `round_longer` is how much longer a round itself took, without what
+//! interrupts it: the same instructions, so the CPU did not run at the same speed all the time. The two shares
+//! differ by exactly that, and `by_time` is the one that does not depend on it. Up to 9 % have been seen
+//! while other programs ran on the machine. From 15 % on the boot fails.
 //!
-//! `SHARE <name> by_work=<%> by_time=<%> without_timer=<%> apart=<%> ticks=<n> turns=<n>`
+//! `SHARE <name> by_work=<%> by_time=<%> without_timer=<%> apart=<%> round_longer=<%> ticks=<n> turns=<n>`
 //!
 //! `WITHOUT_LOOK <name> turns=<n> of=<n>`: turns that were over before the task looked at the clock, because
-//! the real machine had taken the CPU away.
+//! the real machine had taken the CPU away. With two tasks each one counts twice: the other task finds its own
+//! look as the last one and does not notice either that its turn began.
 //!
 //! The rows are about the time in which all tasks have work. After that the turns of the others come
 //! sooner.
@@ -30,7 +34,10 @@ use crate::stacks::TASKS;
 use crate::tasks::{self, Way};
 use crate::timer;
 
-use super::{Left, MILLION, Rows, TRIES, Times, gather, gathered, prepare, time_stamp};
+use super::{
+    Left, MILLION, Ns, Rows, TRIES, Times, end_timer_of_last_run, gather, gathered, prepare,
+    time_stamp,
+};
 
 /// Looks that follow each other directly are not further apart.
 const DIRECTLY_US: u64 = 2;
@@ -76,7 +83,17 @@ impl fmt::Display for Case {
 }
 
 pub fn all(rows: &mut Rows) {
-    let rounds_in_ms = without_timer(rows, 1_000_000).in_a_ms();
+    let first = without_timer(rows, 1_000_000);
+    let round = Ns::of(first.time, first.rounds);
+    println!("ROUND ns={round}");
+    if rows.exit.is_some() && round.0 < 40_000 {
+        // 64 multiplications that wait for each other take longer.
+        rows.fail(
+            format_args!("turn"),
+            format_args!("a round takes {round} ns"),
+        );
+    }
+    let rounds_in_ms = first.in_a_ms();
     for (turn_us, time_ms) in [(100, 250), (1000, 500), (10_000, 1000), (100_000, 2800)] {
         let rounds = (rounds_in_ms * time_ms).next_multiple_of(TASKS as u64);
         let mut before = without_timer(rows, rounds);
@@ -194,6 +211,7 @@ fn run(way: Way, turn_us: u64, count: usize, rounds: u64) -> Ran {
     TURNS.store(0, Relaxed);
     ROUNDS.store(rounds / count as u64, Relaxed);
     prepare(TRIES);
+    end_timer_of_last_run();
     tasks::begin(way, timer::from_us(turn_us));
     if count == 1 {
         tasks::no_ticks();
@@ -217,7 +235,9 @@ fn without_timer(rows: &mut Rows, rounds: u64) -> Ran {
     let ran = run(Way::CutOffSwitchInside, 1000, 1, rounds);
     rows.all_ended(name, &ran.ran);
     rows.check(name, "rounds", ran.rounds, rounds);
-    rows.check(name, "ticks", ran.ran.counts.ticks, 0);
+    // The timer is set to the limit of the run, but its count is over after 4.3 s.
+    let most = ran.time / timer::from_us(4_000_000);
+    rows.check(name, "ticks", ran.ran.counts.ticks.saturating_sub(most), 0);
     ran
 }
 
@@ -248,7 +268,7 @@ fn turns(rows: &mut Rows, case: &Case, ran: &Ran) {
     // CPU away at the start of a short turn, it can be over before the task looks at the clock.
     let without_look = (turns_then - case.tasks as u64).abs_diff(turns as u64);
     println!("WITHOUT_LOOK {name} turns={without_look} of={turns_then}");
-    if without_look > turns_then / 100 {
+    if without_look > turns_then / 100 + 2 {
         rows.fail(name, format_args!("too many turns without a look"));
     }
     let apart = APART_THEN.load(Relaxed);
@@ -266,19 +286,23 @@ fn turns(rows: &mut Rows, case: &Case, ran: &Ran) {
         (ran.until_first_end, turns_then),
         "the time until the first task ended, divided by the turns",
     );
+    let tasks = case.tasks as u64;
+    rows.same(
+        format_args!("{case} time=wait"),
+        &wait,
+        ((tasks - 1) * length.median + tasks * lost.median, 1),
+        "the turns of the others, and what is lost between two turns, once for each task",
+    );
     // Setting the timer takes a part of each turn, before the first look.
     let turn = timer::from_us(case.turn_us);
-    let others = (case.tasks as u64 - 1) * turn;
+    let others = (tasks - 1) * turn;
+    // Without KVM the machine stops now and then between setting the timer and the first look. What the
+    // task has left of its turn is shorter then, and what is lost longer.
+    let shortest = if rows.exit.is_some() { turn / 2 } else { 0 };
     for (what, time, least, most) in [
-        ("short turns", length.p1, turn / 2, turn * 2),
+        ("short turns", length.p1, shortest, turn * 2),
         ("median of the turns", length.median, turn / 5 * 4, turn * 2),
-        ("short waits", wait.p1, others / 10 * 9, others * 2),
-        (
-            "median of the waits",
-            wait.median,
-            others / 10 * 9,
-            others * 2,
-        ),
+        ("short waits", wait.p1, others / 10 * 9, u64::MAX),
     ] {
         // Without KVM the timer comes later than that.
         if time < least || rows.exit.is_some() && time > most {
@@ -294,22 +318,25 @@ fn share(rows: &mut Rows, case: &Case, ran: &Ran, without: [&Ran; 2]) {
     let by_work = less(without[0].time.midpoint(without[1].time), ran.time);
     let working = without[0].working().midpoint(without[1].working());
     let by_time = less(ran.working(), working);
+    let in_a_round = |ran: &Ran| part(ran.working, ran.rounds);
+    let round = in_a_round(without[0]).midpoint(in_a_round(without[1]));
     println!(
-        "SHARE {name} by_work={} by_time={} without_timer={} apart={} ticks={} turns={}",
+        "SHARE {name} by_work={} by_time={} without_timer={} apart={} round_longer={} ticks={} turns={}",
         Percent(by_work),
         Percent(by_time),
         Percent(less(working, MILLION)),
         Percent(less(without[0].time, without[1].time).abs()),
+        Percent(-less(in_a_round(ran), round)),
         ran.ran.counts.ticks,
         ran.ran.counts.turns.iter().sum::<u64>(),
     );
     // Without KVM the two differ by more than that by themselves.
-    if rows.exit.is_some() && by_work.abs_diff(by_time) > 30_000 {
+    if rows.exit.is_some() && by_work.abs_diff(by_time) > 150_000 {
         rows.fail(name, format_args!("the two shares are not the same"));
     }
 }
 
-/// In millionths.
+/// In millionths, also for more than one.
 fn part(this: u64, of: u64) -> u64 {
     (u128::from(this) * u128::from(MILLION) / u128::from(of)) as u64
 }

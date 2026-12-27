@@ -90,6 +90,9 @@ pub fn all(rows: &mut Rows) {
 
 /// A way from one stack to the other.
 pub trait Form {
+    /// Words on the stack of a side that waits, below its return address: registers, for a software
+    /// interrupt what the CPU pushes and one word so that this is aligned, and the call inside.
+    const DEPTH: u64;
     const NAME: &str;
     const WHAT: &str;
     /// Fills the stack for the first switch to it.
@@ -103,9 +106,10 @@ pub trait Form {
 }
 
 macro_rules! form {
-    ($form:ident, $go:path, $first:expr, $name:literal, $what:literal) => {
+    ($form:ident, $go:path, $first:expr, $depth:expr, $name:literal, $what:literal) => {
         struct $form;
         impl Form for $form {
+            const DEPTH: u64 = $depth;
             const NAME: &str = $name;
             const WHAT: &str = $what;
             unsafe fn first(stack: Stack, entry: extern "C" fn() -> !) -> u64 {
@@ -125,6 +129,7 @@ form!(
     Bare,
     switch::switch,
     first,
+    6,
     "bare",
     "a number written, call, 6 registers and the stack pointer, ret"
 );
@@ -132,6 +137,7 @@ form!(
     BareControl,
     switch_control,
     first_control,
+    7,
     "bare_control_words",
     "as bare, and mxcsr and the x87 control word saved and loaded, same values"
 );
@@ -139,6 +145,7 @@ form!(
     OtherFrame,
     switch_frame,
     first_frame,
+    15 + 5 + 1,
     "other_frame",
     "a number written, call, int, 15 registers and the stack pointer, iretq, ret"
 );
@@ -146,6 +153,7 @@ form!(
     OtherFrameControl,
     switch_frame_control,
     first_frame_control,
+    1 + 15 + 5 + 1,
     "other_frame_control_words",
     "as other_frame, and both control words"
 );
@@ -153,6 +161,7 @@ form!(
     SwitchInside,
     switch_inside,
     first,
+    6 + 1 + 9 + 5 + 1,
     "switch_inside",
     "a number written, call, int, 9 registers, the bare switch, iretq, ret"
 );
@@ -160,6 +169,7 @@ form!(
     SwitchInsideControl,
     switch_inside_control,
     first_control,
+    7 + 1 + 9 + 5 + 1,
     "switch_inside_control_words",
     "as switch_inside, with bare_control_words in it"
 );
@@ -294,14 +304,14 @@ pub fn both<F: Form>(rows: &mut Rows, more: impl fmt::Display) {
             "the fastest of three times a million",
         );
     }
-    check_places::<F>(rows, name, true);
+    check_places::<F>(rows, name, switches::<F>, true);
 
     start_other_side::<F>(alone_on_other_side::<F>);
     NUMBER.store(0, Relaxed);
     prepare(TRIES);
-    alone::<F>(black_box(0), black_box(with_warm(TRIES)));
+    alone::<F>(black_box(0), black_box(with_warm(TRIES) as u64));
     rows.row(name, 1, F::WHAT);
-    check_places::<F>(rows, name, true);
+    check_places::<F>(rows, name, alone::<F>, true);
 }
 
 /// The other side switches back in a place of its own.
@@ -314,7 +324,7 @@ fn other_place(rows: &mut Rows) {
         "as bare, but ret goes to another place than the last call came from",
     );
     check_count(rows, name, 0);
-    check_places::<Bare>(rows, name, false);
+    check_places::<Bare>(rows, name, switches::<Bare>, false);
 }
 
 fn start_other_side<F: Form>(entry: extern "C" fn() -> !) {
@@ -353,13 +363,13 @@ fn switches<F: Form>(side: usize, count: u64) {
 }
 
 extern "C" fn back_and_forth<F: Form>() -> ! {
-    MAIN_GOES_ON_AT.store(return_address(0), Relaxed);
+    MAIN_GOES_ON_AT.store(return_address::<F>(0), Relaxed);
     switches::<F>(black_box(1), black_box(u64::MAX));
     unreachable!("so many switches")
 }
 
 extern "C" fn back_and_forth_elsewhere() -> ! {
-    MAIN_GOES_ON_AT.store(return_address(0), Relaxed);
+    MAIN_GOES_ON_AT.store(return_address::<Bare>(0), Relaxed);
     let mut number = 0;
     loop {
         number += 1;
@@ -369,38 +379,51 @@ extern "C" fn back_and_forth_elsewhere() -> ! {
     }
 }
 
-/// The return addresses are where they are looked for only in the bare form.
-fn check_places<F: Form>(rows: &mut Rows, name: fmt::Arguments, same: bool) {
-    if F::NAME == Bare::NAME {
-        let found = return_address(1) == MAIN_GOES_ON_AT.load(Relaxed);
-        rows.check(name, "same place", u64::from(found), u64::from(same));
-    }
+/// Both sides wait in `place`, one of the functions here. If the row is about another form than its name
+/// says, there is no return address where it is looked for.
+fn check_places<F: Form>(rows: &mut Rows, name: fmt::Arguments, place: fn(usize, u64), same: bool) {
+    let found = return_address::<F>(1);
+    let main = MAIN_GOES_ON_AT.load(Relaxed);
+    rows.check(
+        name,
+        "same place",
+        u64::from(found == main),
+        u64::from(same),
+    );
+    let start = place as usize as u64;
+    let inside = (start..start + 512).contains(&main);
+    rows.check(
+        name,
+        "switches in the form of its name",
+        u64::from(inside),
+        1,
+    );
 }
 
-/// Of a side that waits in a bare switch. In another form it is some other word.
-fn return_address(side: usize) -> u64 {
-    let address = SIDES[side].load(Relaxed) + 6 * 8;
-    // SAFETY: this side is waiting, and has pushed 6 registers below its return address.
+/// Of a side that waits in this form of a switch.
+fn return_address<F: Form>(side: usize) -> u64 {
+    let address = SIDES[side].load(Relaxed) + F::DEPTH * 8;
+    // SAFETY: this side is waiting, and its stack goes on above that.
     unsafe { (address as *const u64).read_volatile() }
 }
 
 /// Times each switch, in both directions, until there are so many.
 #[inline(never)]
-fn alone<F: Form>(side: usize, count: usize) {
+fn alone<F: Form>(side: usize, count: u64) {
     loop {
         START.store(time_stamp(), Relaxed);
         // SAFETY: as in `switches`.
         unsafe { F::go(SIDES[side].as_ptr(), SIDES[1 - side].load(Relaxed)) };
         // The other side has started this one.
-        if record_since_start() >= count {
+        if record_since_start() as u64 >= count {
             return;
         }
     }
 }
 
 extern "C" fn alone_on_other_side<F: Form>() -> ! {
-    MAIN_GOES_ON_AT.store(return_address(0), Relaxed);
-    alone::<F>(black_box(1), black_box(usize::MAX));
+    MAIN_GOES_ON_AT.store(return_address::<F>(0), Relaxed);
+    alone::<F>(black_box(1), black_box(u64::MAX));
     unreachable!("so many switches")
 }
 

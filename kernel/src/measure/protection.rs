@@ -11,7 +11,7 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use crate::cpu::{self, InterruptsOff};
 use crate::tasks::{self, HeldBack};
 
-use super::{MILLION, Rows, TRIES, fill, time_million, with_warm};
+use super::{MILLION, Rows, TRIES, end_timer_of_last_run, fill, time_million, with_warm};
 
 const AT_ONCE: u64 = 200;
 
@@ -36,6 +36,7 @@ fn add_one() {
 pub fn all(rows: &mut Rows) {
     // The handlers of the timer are there from now on, and a mark that was left is gone.
     tasks::begin(tasks::Way::CutOffSwitchInside, 0);
+    end_timer_of_last_run();
     one(rows, "no_addition", "only the loop", 0, || {
         // SAFETY: there is nothing in it. The compiler keeps the loop.
         unsafe { asm!("", options(nostack, preserves_flags)) };
