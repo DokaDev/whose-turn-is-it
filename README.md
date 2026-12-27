@@ -28,6 +28,16 @@ From the notes of [first-light](https://github.com/DokaDev/first-light) and [fau
 
 What is to be tried and how: [plan.md](docs/plan.md).
 
+## From reading
+
+- A switch that a task calls for has to save 7 registers and two control words. An interrupt can come anywhere, so it has to save all 16 general registers, and the vector registers if any code uses them.
+- An interrupt that switches to another task must be ended at the interrupt controller before the switch, otherwise the timer comes only once. It must not run on a stack that all interrupts share.
+- Two ticks while interrupts are off arrive as one. A tick does not count time.
+- "Turn interrupts on" and "halt" are one step only if interrupts were off before and nothing stands between them.
+- With KVM on an AMD CPU one tick leaves the virtual machine at least three times. The switch itself, a software interrupt, saving registers and turning interrupts off and on do not.
+
+Sources: [cpu-rules.md](docs/cpu-rules.md).
+
 ## From trying
 
 Whose turn it is, as an ordinary program, compared with a second version after each of several million calls:

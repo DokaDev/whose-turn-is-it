@@ -50,7 +50,7 @@ Places that come out differently:
 - `HLT` with the trap flag may halt or go on at once, depending on the machine.
 - A string instruction with `REP` is one place for each repetition.
 
-Not covered by that: what only a real interrupt does, such as ending it at the interrupt controller. Two switches within the same stretch are a second step, if the first one says too little.
+What only a real interrupt does, such as ending it at the interrupt controller, is not covered by that. For those places the CPU sends an interrupt to itself (MSR 83Fh), which goes the same way as one from the timer, but comes at a chosen place. Two switches within the same stretch are a second step, if the first one says too little.
 
 ## Checks
 
