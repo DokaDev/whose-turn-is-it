@@ -40,3 +40,11 @@ Which tests noticed them:
 ### Hole in the tests
 
 The short sequences used a turn of one unit of time. No task can wake in the middle of such a turn, so "the next tick does not look at the sleeping ones while a task runs" passed there. The other groups had it. Now there are 1.2 million sequences with a turn of two units as well.
+
+### To repeat
+
+    DEV_CPUS=6 DEV_MEMORY=4g ./dev tests/mistakes.py
+
+With these values it takes about three minutes.
+
+An argument restricts it to the mistakes with that text in their name. The list of mistakes and the reasons for those without effect are in the script. It fails if any other mistake is not noticed, or if a mistake no longer fits the code.
