@@ -1,0 +1,45 @@
+# What goes wrong in which way
+
+The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 59 tries was the same in each, the numbers are the range over the boots.
+
+## Outcome
+
+| Try | giving up | asked | cut off, both forms |
+|---|---|---|---|
+| one task never gives up and never looks | the others never run | the others never run | the next one runs after one turn |
+| all add to one number: read, add, write | right | right | 68 to 87 % lost |
+| the same with interrupts off around it | - | - | right |
+| the same with switching held back | - | - | right |
+| registers and flags at the next turn | unchanged (what a call preserves) | unchanged (what a call preserves) | unchanged (all) |
+| tasks that sleep | none too early | none too early | none too early |
+| a stack is used again after its task ended | contents unchanged | contents unchanged | contents unchanged |
+| a task runs over its stack | double fault names it | double fault names it | double fault names it |
+
+Only cutting off:
+
+| Try | Outcome |
+|---|---|
+| 5 tasks that never give up, 0.3 s | turns at most one apart |
+| the holder of a lock is cut off, another task waits in a loop | the other one loses 1.02 to 1.07 ms, a whole turn |
+| the same, giving up in the loop | 2 to 43 µs |
+| the same, asleep until the lock is handed over | 4 to 67 µs |
+| the interrupt wants the lock of the task that it interrupted | never ends, stopped after 20 ms |
+| the same, with interrupts off while the lock is held | the interrupt comes after the lock was given back |
+| interrupts off for 3.5 turns, the timer asks 3 times | one tick, and the switch is 2.5 turns late |
+| the tick comes just before the halt, `STI; HLT` | the CPU wakes up |
+| the same with one instruction in between | the tick is lost for the halt. Only the next interrupt, 48 ms later, ends it |
+
+## What the numbers say
+
+- About 100 cuts were enough to lose more than 100 million of 130 million additions. A task that is cut off between reading and writing comes back 7 turns later and writes its old number over everything the 7 others have added. So a single cut in the wrong place costs seven turns of work.
+- Protection has its price in the same try. In 0.1 s there were 130 to 140 million additions without protection, 38 to 46 million with switching held back, 21 to 22 million with interrupts off. These boots were not made for measuring.
+- "The same share" is true for the number of turns. In time the tasks were up to 1.1 ms apart with KVM and up to 2.8 ms without, because ticks come late and nobody makes up for it.
+
+## Without KVM
+
+QEMU translates code in blocks and takes an interrupt only between two of them. With read, add and write in one block no addition was lost, in 132 million with 374 cuts. With KVM the same code lost 80 %. A jump between them makes two blocks, and then as much is lost without KVM too. So a try with the timer alone says nothing about races there unless the code has a jump in the right place.
+
+## What is not covered
+
+- The timer cuts where it happens to come. That a protected piece of code is right at every place needs another way: [plan.md](plan.md), "Cut off after every instruction".
+- The kernel stops if a new task gets the stack that the CPU is on. With one CPU a task that starts another one is never on that stack, so this check has not been seen to notice anything.

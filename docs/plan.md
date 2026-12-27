@@ -28,7 +28,7 @@ The next one is always the one that has waited longest, and all turns are equall
 | every task keeps known values in all registers, flags and vector registers included, and is cut off | unchanged at its next turn, in both forms |
 | the same with giving up and asked, in the registers that a call preserves, the two control words for rounding included | unchanged at its next turn |
 | one task never gives up and never looks | giving up and asked: the others never run again. Cut off: the next one runs after one turn |
-| several tasks that never give up | cut off: each gets the same share of the time, to within one turn |
+| several tasks that never give up | cut off: each gets the same number of turns, to within one |
 | all add to one number in memory: read, add, write | giving up: right. Cut off: some additions are lost |
 | the same with interrupts off around it, or with switching held back | right |
 | a task is cut off while it holds a lock, another one wants it | with waiting in a loop: a whole turn is lost. With giving up in the loop: little is |

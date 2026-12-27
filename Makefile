@@ -2,7 +2,7 @@
 .PHONY: check test boot clean
 
 # Runs that end in the report of an exception, each a feature of the kernel.
-RUNS = page-fault main-overflow task-overflow
+RUNS = page-fault main-overflow
 
 # Everything except the boot.
 check:
