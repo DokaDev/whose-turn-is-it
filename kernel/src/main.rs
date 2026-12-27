@@ -15,12 +15,14 @@ mod switch;
 mod tasks;
 mod timer;
 mod tries;
+mod vectors;
 
 use core::arch::naked_asm;
 use core::panic::PanicInfo;
 
 use boot_info::BootInfo;
 use tasks::Way;
+use vectors::Saved;
 
 /// Leaves the stack of the loader, which has no guard page. BootInfo stays in `rdi`.
 #[unsafe(naked)]
@@ -61,7 +63,7 @@ extern "C" fn main(info: *const BootInfo) -> ! {
         overflow(0);
     }
     assert!(tries::switch_alone(), "everything else needs the switch");
-    if !timer::start() {
+    if !timer::start() || !vectors::start() {
         machine::exit(machine::FAILURE);
     }
     #[cfg(feature = "task-overflow")]
@@ -77,6 +79,13 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     for way in Way::ALL {
         success &= tries::registers(way);
         success &= tries::asleep(way);
+    }
+    for way in Way::ALL.into_iter().filter(|way| way.cuts_off()) {
+        for bits in [128, 256] {
+            for saved in [Saved::Never, Saved::ForUsers, Saved::Always] {
+                success &= tries::vectors(way, bits, saved);
+            }
+        }
     }
     let nobody_asked = timer::nobody_asked_count();
     println!("KERNEL_END success={success} interrupts_nobody_asked_for={nobody_asked}");

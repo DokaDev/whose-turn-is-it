@@ -12,6 +12,7 @@ use crate::stacks::{Stack, TASKS};
 use crate::switch::{first, switch};
 use crate::tasks::{self, End, Way};
 use crate::timer;
+use crate::vectors::Saved;
 
 static CHANGED: AtomicU64 = AtomicU64::new(0);
 static OUT_OF_ORDER: AtomicU64 = AtomicU64::new(0);
@@ -19,6 +20,9 @@ static TURNS: AtomicU64 = AtomicU64::new(0);
 
 /// Long enough for everything here. A try that takes longer has not come out as expected.
 const LIMIT_US: u64 = 5_000_000;
+
+/// A quarter to an eighth of the comparisons that a CPU of its own would have time for.
+const ENOUGH: u64 = 50;
 
 /// Compares registers, and prints the first few that are not as they were.
 fn compare<const LEN: usize>(
@@ -193,9 +197,16 @@ pub fn registers(way: Way) -> bool {
          changed_registers={changed} end={:?}",
         ran.cuts, ran.end
     );
-    // The timer comes about every millisecond, and nearly always in the loop that keeps the values.
-    let enough = compared > TIME_US / TURN_US / 2;
-    changed == 0 && enough && ran.end == End::AllEnded
+    changed == 0 && compared >= ENOUGH && ran.end == End::AllEnded
+}
+
+/// Neither gives up nor looks. Returns how often it went round.
+fn compute_until(time: u64) -> u64 {
+    let mut rounds = 0;
+    while cpu::now() < time {
+        rounds += 1;
+    }
+    rounds
 }
 
 /// How many rounds of `over_time` take so long.
@@ -242,4 +253,72 @@ pub fn asleep(way: Way) -> bool {
         ran.end,
     );
     early == 0 && ran.halts > 0 && ran.end == End::AllEnded
+}
+
+/// Tasks that are cut off while known values are in their vector registers. Every second one uses
+/// none. If they are never saved, the values have to be gone, or this would not notice anything.
+pub fn vectors(way: Way, bits: u64, saved: Saved) -> bool {
+    const TURN_US: u64 = 1000;
+    const TIME_US: u64 = 200_000;
+    static COMPARED: AtomicU64 = AtomicU64::new(0);
+    static UNTIL: AtomicU64 = AtomicU64::new(0);
+    static ROUNDS: AtomicU64 = AtomicU64::new(0);
+
+    fn use_vectors(bits: u64) {
+        let task = tasks::running() as u64;
+        let mut turn = 0;
+        while cpu::now() < UNTIL.load(Relaxed) {
+            let mut values: [u64; known::VECTOR_WORDS] = known::values(task, turn);
+            // Rounding differs from task to task. All exceptions are masked.
+            let rounding = task / 2 % 4;
+            values[64] = (0x1f80 | rounding << 13) | (0x037f | rounding << 10) << 32;
+            let mut found = [0; known::VECTOR_WORDS];
+            let keep = if bits == 128 {
+                known::vectors_128_over_time
+            } else {
+                known::vectors_256_over_time
+            };
+            let before = tasks::turns();
+            keep(&values, &mut found, ROUNDS.load(Relaxed));
+            COMPARED.fetch_add(tasks::turns() - before, Relaxed);
+            if bits == 128 {
+                // The upper halves were neither filled nor written down.
+                (0..64)
+                    .filter(|word| word % 4 >= 2)
+                    .for_each(|word| values[word] = 0);
+            }
+            let changed = values
+                .iter()
+                .zip(&found)
+                .filter(|(value, found)| value != found);
+            CHANGED.fetch_add(changed.count() as u64, Relaxed);
+            turn += 1;
+        }
+    }
+
+    fn use_none(_: u64) {
+        compute_until(UNTIL.load(Relaxed));
+    }
+
+    tasks::begin(way, timer::from_us(TURN_US));
+    tasks::save_vectors(saved);
+    ROUNDS.store(rounds_in(TURN_US / 8), Relaxed);
+    UNTIL.store(cpu::now() + timer::from_us(TIME_US), Relaxed);
+    for task in 0..TASKS {
+        let uses = task % 2 == 0;
+        let work = if uses { use_vectors } else { use_none };
+        tasks::start(task, work, bits).expect("a free number");
+        if uses {
+            tasks::uses_vectors(task);
+        }
+    }
+    let ran = tasks::run(timer::from_us(LIMIT_US));
+    let [changed, compared] = [&CHANGED, &COMPARED].map(|counter| counter.swap(0, Relaxed));
+    println!(
+        "TRY vectors way={way} bits={bits} saved={saved:?} compared={compared} cuts={} \
+         changed_words={changed} end={:?}",
+        ran.cuts, ran.end
+    );
+    let as_expected = (changed == 0) == (saved != Saved::Never);
+    as_expected && compared >= ENOUGH && ran.end == End::AllEnded
 }

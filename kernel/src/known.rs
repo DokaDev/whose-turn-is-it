@@ -141,3 +141,49 @@ pub extern "C" fn over_time(values: &[u64; 16], found: &mut [u64; 16]) {
         "ret",
     )
 }
+
+/// Words of `vectors_over_time`: 16 registers of up to 256 bits, then the two control registers.
+pub const VECTOR_WORDS: usize = 16 * 4 + 1;
+
+macro_rules! vectors_over_time {
+    ($(#[$doc:meta])* $name:ident, $move:literal, $register:literal) => {
+        $(#[$doc])*
+        #[unsafe(naked)]
+        pub extern "C" fn $name(
+            values: &[u64; VECTOR_WORDS],
+            found: &mut [u64; VECTOR_WORDS],
+            rounds: u64,
+        ) {
+            naked_asm!(
+                ".irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15",
+                concat!($move, " ", $register, "\\n, [rdi + 32 * \\n]"),
+                ".endr",
+                "ldmxcsr [rdi + 64 * 8]",
+                "fldcw [rdi + 64 * 8 + 4]",
+                "mov rcx, rdx",
+                "2:",
+                "loop 2b",
+                ".irp n, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15",
+                concat!($move, " [rsi + 32 * \\n], ", $register, "\\n"),
+                ".endr",
+                "stmxcsr [rsi + 64 * 8]",
+                "fnstcw [rsi + 64 * 8 + 4]",
+                "ret",
+            )
+        }
+    };
+}
+
+vectors_over_time!(
+    /// As `over_time`, with the lower 128 bits of the vector registers. In each four words two are
+    /// not used.
+    vectors_128_over_time,
+    "movdqu",
+    "xmm"
+);
+vectors_over_time!(
+    /// With all 256 bits.
+    vectors_256_over_time,
+    "vmovdqu",
+    "ymm"
+);
