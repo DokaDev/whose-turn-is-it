@@ -13,12 +13,14 @@ mod segments;
 mod stacks;
 mod switch;
 mod tasks;
+mod timer;
 mod tries;
 
 use core::arch::naked_asm;
 use core::panic::PanicInfo;
 
 use boot_info::BootInfo;
+use tasks::Way;
 
 /// Leaves the stack of the loader, which has no guard page. BootInfo stays in `rdi`.
 #[unsafe(naked)]
@@ -58,22 +60,31 @@ extern "C" fn main(info: *const BootInfo) -> ! {
         exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Main.guard());
         overflow(0);
     }
+    assert!(tries::switch_alone(), "everything else needs the switch");
+    if !timer::start() {
+        machine::exit(machine::FAILURE);
+    }
     #[cfg(feature = "task-overflow")]
     {
         exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Task(3).guard());
+        tasks::begin(Way::GivingUp, 0);
         for task in 0..stacks::TASKS {
             tasks::start(task, overflow_third, 0).expect("a free number");
         }
-        tasks::run();
+        tasks::run(timer::from_us(1_000_000));
     }
-    assert!(tries::switch_alone(), "everything else needs the switch");
-    let success = tries::giving_up();
+    let mut success = tries::giving_up();
+    for way in Way::ALL {
+        success &= tries::registers(way);
+        success &= tries::asleep(way);
+    }
+    let nobody_asked = timer::nobody_asked_count();
+    println!("KERNEL_END success={success} interrupts_nobody_asked_for={nobody_asked}");
     let made_for_exception = cfg!(any(
         feature = "page-fault",
         feature = "main-overflow",
         feature = "task-overflow"
     ));
-    println!("KERNEL_END");
     machine::exit(if success && !made_for_exception {
         machine::SUCCESS
     } else {
@@ -87,7 +98,7 @@ fn overflow_third(_: u64) {
     for _ in 0..10 {
         tasks::give_up();
     }
-    if tasks::running() == Some(3) {
+    if tasks::running() == 3 {
         overflow(0);
     }
 }

@@ -62,3 +62,82 @@ pub unsafe extern "C" fn over_call(
         "ret",
     )
 }
+
+/// Names of what `over_time` compares.
+pub const ALL: [&str; 16] = [
+    "rax", "rcx", "rdx", "rbx", "rbp", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14",
+    "r15", "rflags",
+];
+
+/// The flags that code can set and an interrupt has to bring back: carry, parity, adjust, zero, sign,
+/// direction, overflow, alignment check and identification.
+pub const FLAGS: u64 = 0x24_0cd5;
+
+/// Fills all general registers and the flags, does nothing for a while, and writes down what they
+/// hold then. In the order of `ALL`; `values` has the number of rounds in the place of `rcx`.
+///
+/// The loop changes neither memory nor flags. It counts `rcx` down to 0 and `rax` up from its value,
+/// so a change of one of them shows too. The last value is taken for the flags as it is.
+#[unsafe(naked)]
+pub extern "C" fn over_time(values: &[u64; 16], found: &mut [u64; 16]) {
+    naked_asm!(
+        "pushfq",
+        "push rbx",
+        "push rbp",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        "push rsi",
+        "push [rdi + 15 * 8]",
+        "mov rax, [rdi]",
+        "mov rcx, [rdi + 8]",
+        "mov rdx, [rdi + 2 * 8]",
+        "mov rbx, [rdi + 3 * 8]",
+        "mov rbp, [rdi + 4 * 8]",
+        "mov rsi, [rdi + 5 * 8]",
+        "mov r8, [rdi + 7 * 8]",
+        "mov r9, [rdi + 8 * 8]",
+        "mov r10, [rdi + 9 * 8]",
+        "mov r11, [rdi + 10 * 8]",
+        "mov r12, [rdi + 11 * 8]",
+        "mov r13, [rdi + 12 * 8]",
+        "mov r14, [rdi + 13 * 8]",
+        "mov r15, [rdi + 14 * 8]",
+        "mov rdi, [rdi + 6 * 8]",
+        "popfq",
+        "2:",
+        "lea rax, [rax + 1]",
+        "loop 2b",
+        "pushfq",
+        "push r15",
+        "push r14",
+        "push r13",
+        "push r12",
+        "push r11",
+        "push r10",
+        "push r9",
+        "push r8",
+        "push rdi",
+        "push rsi",
+        "push rbp",
+        "push rbx",
+        "push rdx",
+        "push rcx",
+        "push rax",
+        "cld",
+        "mov rsi, rsp",
+        "mov rdi, [rsp + 16 * 8]",
+        "mov ecx, 16",
+        "rep movsq",
+        "lea rsp, [rsp + 17 * 8]",
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop rbp",
+        "pop rbx",
+        "popfq",
+        "ret",
+    )
+}
