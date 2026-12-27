@@ -50,7 +50,8 @@ In the kernel, with KVM and without:
 - 8 tasks that give up 1000 to 8000 times each, end at different times and are started a second time: 72000 turns in the right order, no register changed.
 - Comparing registers around "give up" does not test the switch. With two registers swapped in it the boot hung without a word about registers: the compiler's own code between the task and the switch uses them too. The registers have to be compared with nothing but the switch in between.
 - A task that runs over its stack ends in a double fault, and the address on the guard page says which task it was.
-- Cut off by the timer, in both forms: all 15 general registers and the flags come back as they were, over about 390 cuts each, turns of 1 ms. Two registers swapped in the entry of the interrupt, or the direction flag not cleared there, are noticed.
+- Cut off by the timer, in both forms: all 15 general registers and the flags come back as they were, over 370 to 390 cuts each, turns of 1 ms. Two registers swapped in the entry of the interrupt, or the direction flag not cleared there, are noticed.
+- Vector registers of 128 and 256 bits do not survive a cut by themselves. Saved with `XSAVE`, for all tasks or only for those that said they use them, no word changed.
 - When nobody is ready the CPU halts. 3 tasks that sleep 20 times each never woke too early.
 
 ## To repeat
