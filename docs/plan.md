@@ -25,12 +25,16 @@ The next one is always the one that has waited longest, and all turns are equall
 
 | Try | Expected |
 |---|---|
-| every task keeps known values in all registers, flags and vector registers included | unchanged at its next turn, in all ways |
+| every task keeps known values in all registers, flags and vector registers included, and is cut off | unchanged at its next turn, in both forms |
+| the same with giving up and asked, in the registers that a call preserves, the two control words for rounding included | unchanged at its next turn |
 | one task never gives up and never looks | giving up and asked: the others never run again. Cut off: the next one runs after one turn |
 | several tasks that never give up | cut off: each gets the same share of the time, to within one turn |
 | all add to one number in memory: read, add, write | giving up: right. Cut off: some additions are lost |
 | the same with interrupts off around it, or with switching held back | right |
 | a task is cut off while it holds a lock, another one wants it | with waiting in a loop: a whole turn is lost. With giving up in the loop: little is |
+| asked first, and cut off only if the mark is still there at the next tick | a task that looks often enough is never cut off. One that does not look loses the CPU after two turns. Fewer cuts while a lock is held |
+| the addition as a range that is started again: the interrupt sets the task back to the start of the range if it was cut off inside | right, with interrupts on and without holding back switching |
+| switching held back by a count, with the mark in a second number | right if the mark is looked at after the count went down. If before, a mark set in between waits until the next tick |
 | the interrupt itself wants the lock that the interrupted task holds | never ends |
 | interrupts off for longer than a turn | the switch is late by that much. Two missed ticks come as one |
 | nobody is ready, the one tick that wakes a task comes just before the CPU halts | not lost, if turning interrupts on and halting are one step |

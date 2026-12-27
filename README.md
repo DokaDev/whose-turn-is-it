@@ -35,8 +35,12 @@ What is to be tried and how: [plan.md](docs/plan.md).
 - Two ticks while interrupts are off arrive as one. A tick does not count time.
 - "Turn interrupts on" and "halt" are one step only if interrupts were off before and nothing stands between them.
 - With KVM on an AMD CPU one tick leaves the virtual machine at least three times. The switch itself, a software interrupt, saving registers and turning interrupts off and on do not.
+- Of seven kernels six have a single switch, written as a function, and an interrupt gets to it like a task that gives up. The seventh returns with another frame, and has one stack for all.
+- Four of the seven cut off code in the kernel too. All four count what holds it back. The other three leave it alone, and one of these stops long work in the kernel at chosen places.
+- One of the four asks first in some cases, and cuts off at the next tick if the mark is still there.
+- None gives numbers on which form is faster.
 
-Sources: [cpu-rules.md](docs/cpu-rules.md).
+Sources: [cpu-rules.md](docs/cpu-rules.md), [existing-kernels.md](docs/existing-kernels.md).
 
 ## From trying
 
