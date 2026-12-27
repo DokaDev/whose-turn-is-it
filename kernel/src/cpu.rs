@@ -14,6 +14,20 @@ pub fn interrupts_are_on() -> bool {
     flags & INTERRUPTS != 0
 }
 
+/// Turns them on with the next instruction, halts until one has been handled, and turns them off again.
+/// `sti` holds interrupts back for one instruction. So one that has been waiting ends the halt, and
+/// none can come between the two.
+pub fn halt_until_interrupt() {
+    // SAFETY: the callers have interrupts off, and all handlers are in place.
+    unsafe { asm!("sti", "hlt", "cli", options(nostack)) };
+}
+
+/// For a new task: the switch to it came with interrupts off.
+pub fn interrupts_on() {
+    // SAFETY: all handlers are in place.
+    unsafe { asm!("sti", options(nostack)) };
+}
+
 /// Turns interrupts off for as long as the result lives, then on again if they were on.
 #[must_use = "interrupts go on again when this is dropped"]
 pub struct InterruptsOff {

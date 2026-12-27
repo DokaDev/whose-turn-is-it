@@ -8,13 +8,15 @@ use crate::machine;
 use crate::segments::{self, Table};
 use crate::stacks::Stack;
 
+/// Of the exceptions.
 const COUNT: usize = 32;
 pub const DOUBLE_FAULT: u64 = 8;
 #[cfg(feature = "page-fault")]
 pub const PAGE_FAULT: u64 = 14;
 
-/// Two words for each exception.
-static GATES: [AtomicU64; COUNT * 2] = [const { AtomicU64::new(0) }; COUNT * 2];
+/// Two words for each vector. One without a gate ends in a general protection fault, and the error
+/// code has the vector from bit 3 on.
+static GATES: [AtomicU64; 256 * 2] = [const { AtomicU64::new(0) }; 256 * 2];
 
 /// Vector, and first and last address in `cr2`, of the exception this run is made for.
 static EXPECTED: [AtomicU64; 3] = [
@@ -113,6 +115,11 @@ pub fn start() {
     unsafe {
         asm!("lidt [{}]", in(reg) &table, options(readonly, nostack, preserves_flags));
     }
+}
+
+/// `handler` runs on the stack of what it interrupts, with interrupts off, and ends with `iretq`.
+pub fn set_handler(vector: u64, handler: extern "C" fn()) {
+    set_gate(vector, handler as usize as u64, 0);
 }
 
 /// `stack` is a number of a stack in the task state segment, or 0 to stay on the current one.
