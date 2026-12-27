@@ -7,10 +7,14 @@ rust-version = "1.101"
 license = "GPL-2.0-or-later"
 publish = false
 
+[dependencies]
+whose-turn-is-it = { path = ".." }
+
 # Each is a run that ends in the kernel's own report of one exception.
 [features]
 page-fault = []
 main-overflow = []
+task-overflow = []
 
 # There is no test harness without an operating system.
 [[bin]]

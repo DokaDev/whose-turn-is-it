@@ -129,7 +129,11 @@ fn set_gate(vector: u64, entry: u64, stack: u8) {
 }
 
 /// From now on this exception, with an address in this range, is what the run is made for.
-#[cfg(any(feature = "page-fault", feature = "main-overflow"))]
+#[cfg(any(
+    feature = "page-fault",
+    feature = "main-overflow",
+    feature = "task-overflow"
+))]
 pub fn expect(vector: u64, addresses: core::ops::Range<u64>) {
     EXPECTED[1].store(addresses.start, Relaxed);
     EXPECTED[2].store(addresses.end - 1, Relaxed);

@@ -4,7 +4,8 @@
 #   tools/boot.sh [kvm|tcg] [MiB] [run]
 # A run is a feature of kernel/Cargo.toml. Without one the kernel does everything that ends well.
 #     page-fault      ends in the report of a page fault
-#     main-overflow   ends in the report of a double fault that names the stack
+#     main-overflow   the main stack runs over its end: a double fault, and the report names the stack
+#     task-overflow   the same with the stack of a task
 # Runs on the host. Exit status 0 only if the kernel reported success. Leaves kernel.log in build/.
 set -eu
 accel=${1:-kvm} memory=${2:-256} run=${3:-}

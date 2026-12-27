@@ -6,9 +6,14 @@
 #[macro_use]
 mod machine;
 mod boot_info;
+mod cpu;
 mod exceptions;
+mod known;
 mod segments;
 mod stacks;
+mod switch;
+mod tasks;
+mod tries;
 
 use core::arch::naked_asm;
 use core::panic::PanicInfo;
@@ -53,17 +58,42 @@ extern "C" fn main(info: *const BootInfo) -> ! {
         exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Main.guard());
         overflow(0);
     }
-    let made_for_exception = cfg!(any(feature = "page-fault", feature = "main-overflow"));
+    #[cfg(feature = "task-overflow")]
+    {
+        exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Task(3).guard());
+        for task in 0..stacks::TASKS {
+            tasks::start(task, overflow_third, 0).expect("a free number");
+        }
+        tasks::run();
+    }
+    assert!(tries::switch_alone(), "everything else needs the switch");
+    let success = tries::giving_up();
+    let made_for_exception = cfg!(any(
+        feature = "page-fault",
+        feature = "main-overflow",
+        feature = "task-overflow"
+    ));
     println!("KERNEL_END");
-    machine::exit(if made_for_exception {
-        machine::FAILURE
-    } else {
+    machine::exit(if success && !made_for_exception {
         machine::SUCCESS
+    } else {
+        machine::FAILURE
     })
 }
 
+/// All tasks give up some turns, then one of them fills its stack.
+#[cfg(feature = "task-overflow")]
+fn overflow_third(_: u64) {
+    for _ in 0..10 {
+        tasks::give_up();
+    }
+    if tasks::running() == Some(3) {
+        overflow(0);
+    }
+}
+
 /// Calls itself until the stack is full.
-#[cfg(feature = "main-overflow")]
+#[cfg(any(feature = "main-overflow", feature = "task-overflow"))]
 #[inline(never)]
 #[allow(unconditional_recursion)]
 fn overflow(depth: u64) -> u64 {
