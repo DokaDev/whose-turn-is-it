@@ -5,6 +5,7 @@
 # A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
 #     page-fault      ends in the report of a page fault
 #     main-overflow   the main stack runs over its end: a double fault, and the report names the stack
+#     measure         times instead of tries, measure-switch and others: one part of it alone
 # Runs on the host. Exit status 0 only if the kernel reported success. Leaves kernel.log in build/.
 # BOOT_LIMIT changes the limit in time, in seconds.
 set -eu
@@ -14,6 +15,7 @@ case $accel in
     tcg) cpu=max limit=240 ;;
     *) echo "usage: tools/boot.sh [kvm|tcg] [MiB] [run]" >&2; exit 2 ;;
 esac
+case $run in measure*) limit=$((limit * 3)) ;; esac
 limit=${BOOT_LIMIT:-$limit}
 root=$(cd "$(dirname "$0")/.." && pwd)
 loader=$root/first-light

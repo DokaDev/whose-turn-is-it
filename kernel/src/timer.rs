@@ -21,7 +21,7 @@ const APIC_BASE: u32 = 0x1b;
 const ENABLED: u64 = 1 << 11;
 const X2APIC: u64 = 1 << 10;
 
-const END_OF_INTERRUPT: u32 = 0x80b;
+pub const END_OF_INTERRUPT: u32 = 0x80b;
 const SPURIOUS_VECTOR: u32 = 0x80f;
 const SOFTWARE_ENABLE: u64 = 1 << 8;
 /// Each has 256 bits in eight registers.
@@ -29,8 +29,8 @@ const IN_SERVICE: u32 = 0x810;
 const REQUESTED: u32 = 0x820;
 const TIMER_VECTOR: u32 = 0x832;
 const MASKED: u64 = 1 << 16;
-const INITIAL_COUNT: u32 = 0x838;
-const CURRENT_COUNT: u32 = 0x839;
+pub const INITIAL_COUNT: u32 = 0x838;
+pub const CURRENT_COUNT: u32 = 0x839;
 const DIVIDE: u32 = 0x83e;
 const TO_ITSELF: u32 = 0x83f;
 const DIVIDE_BY_1: u64 = 0b1011;
@@ -178,7 +178,7 @@ unsafe fn move_old_controller() {
 
 /// # Safety
 /// The register exists.
-unsafe fn read(register: u32) -> u64 {
+pub unsafe fn read(register: u32) -> u64 {
     let (low, high): (u32, u32);
     // SAFETY: the caller answers for it. Reading these registers changes nothing.
     unsafe {
@@ -189,7 +189,7 @@ unsafe fn read(register: u32) -> u64 {
 
 /// # Safety
 /// The register exists, takes the value, and what the CPU does then breaks nothing.
-unsafe fn write(register: u32, value: u64) {
+pub unsafe fn write(register: u32, value: u64) {
     // SAFETY: the caller answers for it.
     unsafe {
         asm!("wrmsr", in("ecx") register, in("eax") value as u32, in("edx") (value >> 32) as u32, options(nostack, preserves_flags));

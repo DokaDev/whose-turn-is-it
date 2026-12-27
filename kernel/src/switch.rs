@@ -95,6 +95,8 @@ macro_rules! pop_all_and_return {
     };
 }
 
+pub(crate) use {pop_all_and_return, push_all};
+
 /// Handler of the vector `SWITCH_FRAME`. What `switch_frame` was called with is in `rdi` and `rsi`.
 #[unsafe(naked)]
 pub extern "C" fn switch_frame_entry() {

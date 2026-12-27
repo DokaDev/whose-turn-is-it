@@ -9,6 +9,7 @@ mod boot_info;
 mod cpu;
 mod exceptions;
 mod known;
+mod measure;
 mod segments;
 mod stacks;
 mod switch;
@@ -64,7 +65,11 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     if !timer::start() || !vectors::start() {
         machine::exit(machine::FAILURE);
     }
-    let (made, as_expected) = tries::all();
+    let (made, as_expected) = if cfg!(feature = "measure") {
+        measure::all(info)
+    } else {
+        tries::all()
+    };
     println!(
         "KERNEL_END tries={made} as_expected={as_expected} interrupts_nobody_asked_for={}",
         timer::nobody_asked_count()

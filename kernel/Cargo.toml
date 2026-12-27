@@ -14,6 +14,14 @@ whose-turn-is-it = { path = ".." }
 [features]
 page-fault = []
 main-overflow = []
+# Times instead of tries. With one of the others that part alone.
+measure = []
+measure-switch = ["measure"]
+measure-added = ["measure"]
+measure-caches = ["measure"]
+measure-protection = ["measure"]
+measure-ticks = ["measure"]
+measure-turns = ["measure"]
 
 # There is no test harness without an operating system.
 [[bin]]
