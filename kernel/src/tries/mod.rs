@@ -51,6 +51,10 @@ pub fn all() -> (usize, usize) {
         count(registers::general(way));
         count(time::asleep(way));
         count(time::one_never_gives_up(way));
+        if way == Way::Asked {
+            // Right behind it, because that run ends with a mark. It must not count in this one.
+            count(time::one_never_gives_up(Way::AskedFirst));
+        }
         count(memory::additions(way, Protection::None));
         count(stacks::used_again(way));
         count(stacks::overflow(way));
@@ -60,7 +64,9 @@ pub fn all() -> (usize, usize) {
             count(registers::rounding(way, saved));
         }
     }
+    count(time::tick_out_of_turn(Way::Asked));
     for way in Way::ALL.into_iter().filter(|way| way.cuts_off()) {
+        count(time::tick_out_of_turn(way));
         for bits in [128, 256] {
             for saved in [Saved::Never, Saved::ForUsers, Saved::Always] {
                 count(registers::vectors(way, bits, saved));
@@ -84,7 +90,6 @@ pub fn all() -> (usize, usize) {
             count(steps::cut_everywhere(way, stretch));
         }
     }
-    count(time::one_never_gives_up(Way::AskedFirst));
     for looks in [true, false] {
         count(time::asked_first(looks));
     }

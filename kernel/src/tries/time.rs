@@ -134,12 +134,13 @@ pub fn asked_first(looks: bool) -> bool {
     let ran = tasks::run(timer::from_us(100_000));
     // The last turn ends with the time.
     let turns = ran.counts.turns.iter().sum::<u64>() - 1;
-    let cuts = ran.counts.cuts;
+    let [cuts, ticks] = [ran.counts.cuts, ran.counts.ticks];
     // The machine itself may be interrupted between the tick and the look.
     let came_out = match cuts {
         _ if turns < 10 => "too_few_turns",
         _ if cuts * 10 <= turns => "hardly_ever_cut_off",
-        _ if cuts == turns => "cut_off_each_time",
+        // The first tick of each turn asks.
+        _ if cuts == turns && ticks >= 2 * turns => "cut_off_each_time",
         _ => "cut_off_now_and_then",
     };
     let expected = if looks {
@@ -151,13 +152,14 @@ pub fn asked_first(looks: bool) -> bool {
         format_args!("asked_first looks={looks}"),
         expected,
         came_out,
-        format_args!("turns={turns} cuts={cuts}"),
+        format_args!("turns={turns} ticks={ticks} cuts={cuts}"),
     )
 }
 
 /// Tasks that never give up.
 pub fn shares(way: Way) -> bool {
     const COUNT: usize = 5;
+    const TIME_US: u64 = 300_000;
     fn never(_: u64) {
         compute_until(u64::MAX);
     }
@@ -166,13 +168,16 @@ pub fn shares(way: Way) -> bool {
     for task in 0..COUNT {
         tasks::start(task, never, 0).expect("a free number");
     }
-    let ran = tasks::run(timer::from_us(300_000));
+    let ran = tasks::run(timer::from_us(TIME_US));
     let apart = |of: &[u64; TASKS]| {
         let of = &of[..COUNT];
         of.iter().max().unwrap_or(&0) - of.iter().min().unwrap_or(&0)
     };
     let turns_apart = apart(&ran.counts.turns);
+    // Late ticks make single turns longer, but not all of them by half.
+    let in_all_us = ran.counts.turns.iter().sum::<u64>() * TURN_US;
     let came_out = match (ran.end, ran.counts.turns[0], turns_apart) {
+        _ if in_all_us * 3 / 2 < TIME_US => "turns_too_long",
         (End::Limit, 10.., 0..=1) => "within_one_turn",
         (End::Limit, 10.., _) => "further_apart",
         _ => "too_few_turns",
@@ -186,6 +191,54 @@ pub fn shares(way: Way) -> bool {
             &ran.counts.turns[..COUNT],
             timer::to_us(apart(&ran.counts.used))
         ),
+    )
+}
+
+/// A tick that does not end the turn, and after which the timer has to be set once more. Asked: the
+/// task takes the mark away by a call that does not switch, so the next tick is due already. Cut off:
+/// the timer comes too early.
+pub fn tick_out_of_turn(way: Way) -> bool {
+    /// After how many ticks.
+    static OTHER_RAN: AtomicU64 = AtomicU64::new(0);
+    const NOT_IN_TIME: u64 = u64::MAX;
+
+    fn one(asked: u64) {
+        let start = cpu::now();
+        if asked != 0 {
+            while tasks::counts().ticks == 0 {}
+            tasks::lock(0);
+            tasks::unlock(0);
+        } else {
+            timer::set(start + timer::from_us(TURN_US / 10));
+        }
+        while OTHER_RAN.load(Relaxed) == 0 && cpu::now() < start + timer::from_us(20 * TURN_US) {
+            if asked != 0 {
+                tasks::look();
+            }
+        }
+        let _ = OTHER_RAN.compare_exchange(0, NOT_IN_TIME, Relaxed, Relaxed);
+    }
+    fn other(_: u64) {
+        let ticks = tasks::counts().ticks;
+        let _ = OTHER_RAN.compare_exchange(0, ticks, Relaxed, Relaxed);
+    }
+
+    OTHER_RAN.store(0, Relaxed);
+    tasks::begin(way, timer::from_us(TURN_US));
+    tasks::start(0, one, u64::from(way == Way::Asked)).expect("a free number");
+    tasks::start(1, other, 0).expect("a free number");
+    let ran = tasks::run(timer::from_us(LIMIT_US));
+    let ticks = OTHER_RAN.load(Relaxed);
+    let came_out = if ticks == NOT_IN_TIME {
+        "turn_not_ended"
+    } else {
+        "turn_ended"
+    };
+    report(
+        format_args!("tick_out_of_turn way={way}"),
+        "turn_ended",
+        unless_time_is_over(ran.end, came_out),
+        format_args!("ticks={ticks}"),
     )
 }
 

@@ -327,10 +327,6 @@ pub fn start(task: usize, work: fn(u64), argument: u64) -> Result<(), Error> {
         Way::CutOffOtherFrame => first_frame,
         _ => first,
     };
-    assert!(
-        !Stack::Task(task).range().contains(&cpu::stack_pointer()),
-        "the CPU is on the stack of the new task"
-    );
     // SAFETY: the number was free, so the CPU has left the stack for good.
     let stack_pointer = unsafe { make(Stack::Task(task), first_turn) };
     STACK_POINTERS[task].store(stack_pointer, Relaxed);

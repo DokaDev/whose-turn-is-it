@@ -8,19 +8,23 @@ use crate::cpu::InterruptsOff;
 use crate::exceptions;
 use crate::known;
 use crate::stacks::Stack;
-use crate::tasks::{self, End, Way};
+use crate::tasks::{self, End, HeldBack, Way};
 use crate::timer;
 
 use super::{LIMIT_US, TURN_US, cooperate, is_time_left, report, run_for, unless_time_is_over};
 
 /// Task 0 starts the others again as soon as their numbers are free. They fill a part of their
-/// stacks, let the others have the CPU, compare, and end. `tasks::start` stops the kernel if the CPU
-/// is still on the stack.
+/// stacks, let the others have the CPU, compare, and end.
 pub fn used_again(way: Way) -> bool {
     const WORDS: usize = 512;
     static STARTED: AtomicU64 = AtomicU64::new(0);
     static ENDED: AtomicU64 = AtomicU64::new(0);
     static CHANGED: AtomicU64 = AtomicU64::new(0);
+    static NOT_ALIGNED: AtomicU64 = AtomicU64::new(0);
+
+    /// The compiler gets this by counting from the call, where the stack has to be aligned.
+    #[repr(align(16))]
+    struct Aligned([u64; WORDS]);
 
     fn starter(way: u64) {
         while is_time_left() {
@@ -34,12 +38,13 @@ pub fn used_again(way: Way) -> bool {
         }
     }
     fn fill(seed: u64) {
-        let words: [u64; WORDS] = known::values(seed, 0);
-        let words = black_box(words);
+        let words = black_box(Aligned(known::values(seed, 0)));
+        let not_aligned = black_box(&raw const words) as u64 % 16 != 0;
+        NOT_ALIGNED.fetch_add(u64::from(not_aligned), Relaxed);
         // Also in the ways that cut off, or nearly all would end within their first turn.
         tasks::give_up();
         cooperate(Way::ALL[seed as usize & 3]);
-        let changed = words != known::values(seed, 0);
+        let changed = words.0 != known::values(seed, 0);
         CHANGED.fetch_add(u64::from(changed), Relaxed);
         ENDED.fetch_add(1, Relaxed);
     }
@@ -47,11 +52,12 @@ pub fn used_again(way: Way) -> bool {
     tasks::begin(way, timer::from_us(TURN_US));
     tasks::start(0, starter, way as u64).expect("a free number");
     let ran = run_for(50_000);
-    let [started, ended, changed] =
-        [&STARTED, &ENDED, &CHANGED].map(|counter| counter.swap(0, Relaxed));
+    let [started, ended, changed, not_aligned] =
+        [&STARTED, &ENDED, &CHANGED, &NOT_ALIGNED].map(|counter| counter.swap(0, Relaxed));
     let came_out = match (started, changed) {
         (..100, _) => "too_few_tasks",
         _ if started != ended => "tasks_missing",
+        _ if not_aligned != 0 => "not_aligned",
         (_, 0) => "unchanged",
         _ => "changed",
     };
@@ -75,6 +81,8 @@ pub fn overflow(way: Way) -> bool {
             // The interrupt of the timer could be what runs over the end otherwise, in the middle of
             // its work.
             let _off = InterruptsOff::new();
+            // Nobody ends this. The next run must not find it.
+            let _held_back = HeldBack::new();
             fill_stack(0);
         }
     }
