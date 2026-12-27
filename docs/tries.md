@@ -1,6 +1,6 @@
 # What goes wrong in which way
 
-The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. Two boots with KVM and two without: the outcome of all 88 tries was the same in each, the numbers are the range over the boots.
+The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 1 ms. 91 tries. Each was booted at least twice with KVM and twice without and came out the same every time. The numbers are the range over the boots.
 
 ## Outcome
 
@@ -14,15 +14,16 @@ The tries of [plan.md](plan.md) in one boot of the kernel. 2026-12-27, turns of 
 | registers and flags at the next turn | unchanged (what a call preserves) | unchanged (what a call preserves) | unchanged (all) |
 | two tasks with different rounding, control words not saved | each finds that of the other | each finds that of the other | - |
 | the same, `MXCSR` and the x87 control word saved | unchanged | unchanged | - |
+| a tick that does not end the turn: the mark is taken away without a switch, or the timer comes too early | - | the next tick ends it | the next tick ends it |
 | tasks that sleep | none too early | none too early | none too early |
-| a stack is used again after its task ended | contents unchanged | contents unchanged | contents unchanged |
+| a stack is used again after its task ended | contents unchanged, aligned to 16 bytes | the same | the same |
 | a task runs over its stack | double fault names it | double fault names it | double fault names it |
 
 Only cutting off:
 
 | Try | Outcome |
 |---|---|
-| 5 tasks that never give up, 0.3 s | turns at most one apart |
+| 5 tasks that never give up, 0.3 s | turns at most one apart, 279 to 293 of them in all |
 | the holder of a lock is cut off, another task waits in a loop | the other one loses 1.02 to 1.07 ms, a whole turn |
 | the same, giving up in the loop | 2 to 43 µs |
 | the same, asleep until the lock is handed over | 4 to 67 µs |
@@ -85,7 +86,3 @@ After which instruction the debug exception comes, with the trap flag set before
 ## Without KVM
 
 QEMU translates code in blocks and takes an interrupt only between two of them. With read, add and write in one block no addition was lost, in 132 million with 374 cuts. With KVM the same code lost 80 %. A jump between them makes two blocks, and then as much is lost without KVM too. So a try with the timer alone says nothing about races there unless the code has a jump in the right place.
-
-## What is not covered
-
-- The kernel stops if a new task gets the stack that the CPU is on. With one CPU a task that starts another one is never on that stack, so this check has not been seen to notice anything.
