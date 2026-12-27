@@ -296,13 +296,12 @@ fn turns(rows: &mut Rows, case: &Case, ran: &Ran) {
     // Setting the timer takes a part of each turn, before the first look.
     let turn = timer::from_us(case.turn_us);
     let others = (tasks - 1) * turn;
-    // Without KVM the machine stops now and then between setting the timer and the first look. What the
-    // task has left of its turn is shorter then, and what is lost longer.
-    let shortest = if rows.exit.is_some() { turn / 2 } else { 0 };
+    // No limit for a single short turn: if the real machine takes the CPU away at its start or its end,
+    // the task has less of it, and more is lost. A wait has the whole turns of the others in it, so the
+    // shortest waits show whether turns end too early.
     for (what, time, least, most) in [
-        ("short turns", length.p1, shortest, turn * 2),
         ("median of the turns", length.median, turn / 5 * 4, turn * 2),
-        ("short waits", wait.p1, others / 10 * 9, u64::MAX),
+        ("short waits", wait.p1, others / 100 * 99, u64::MAX),
     ] {
         // Without KVM the timer comes later than that.
         if time < least || rows.exit.is_some() && time > most {
