@@ -14,7 +14,6 @@ whose-turn-is-it = { path = ".." }
 [features]
 page-fault = []
 main-overflow = []
-task-overflow = []
 
 # There is no test harness without an operating system.
 [[bin]]

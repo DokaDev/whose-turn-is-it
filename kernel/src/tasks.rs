@@ -5,7 +5,11 @@
 
 use core::array;
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use core::sync::atomic::{
+    AtomicBool, AtomicU64,
+    Ordering::{Relaxed, SeqCst},
+    compiler_fence,
+};
 
 use whose_turn_is_it::{Error, State, Tasks};
 
@@ -62,10 +66,21 @@ impl fmt::Display for Way {
 /// What `run` returns.
 pub struct Ran {
     pub end: End,
+    pub counts: Counts,
+}
+
+/// Since `begin`.
+#[derive(Clone, Copy)]
+pub struct Counts {
+    /// Interrupts of the timer.
+    pub ticks: u64,
     /// How often a task was cut off for another one.
     pub cuts: u64,
     /// How often the CPU was halted because no task was ready.
     pub halts: u64,
+    /// How often each task got the CPU, and for how long it had it.
+    pub turns: [u64; TASKS],
+    pub used: [u64; TASKS],
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -73,6 +88,8 @@ pub enum End {
     AllEnded,
     /// The time was over. The tasks were left where they were and are gone.
     Limit,
+    /// The same after an exception that was expected.
+    Exception,
 }
 
 struct Now {
@@ -83,13 +100,17 @@ struct Now {
     ended: Option<usize>,
     /// When `run` ends, whatever the tasks do.
     limit: u64,
-    limit_reached: bool,
+    /// Set before the CPU leaves a task for the main stack for good.
+    end: Option<End>,
     /// What the timer is set to, if it has not come yet.
     timer: Option<u64>,
-    /// How often each task got the CPU.
-    turns: [u64; TASKS],
-    cuts: u64,
-    halts: u64,
+    counts: Counts,
+    /// When the CPU last went from one to another.
+    since: u64,
+    /// What `run` does when no task is ready, with interrupts off.
+    halt: fn(),
+    /// Called at each interrupt of the timer, before anything else is looked at.
+    at_tick: Option<fn()>,
     vectors: Saved,
     uses_vectors: [bool; TASKS],
 }
@@ -102,11 +123,18 @@ impl Now {
             work: [None; TASKS],
             ended: None,
             limit: u64::MAX,
-            limit_reached: false,
+            end: None,
             timer: None,
-            turns: [0; TASKS],
-            cuts: 0,
-            halts: 0,
+            counts: Counts {
+                ticks: 0,
+                cuts: 0,
+                halts: 0,
+                turns: [0; TASKS],
+                used: [0; TASKS],
+            },
+            since: 0,
+            halt: cpu::halt_until_interrupt,
+            at_tick: None,
             vectors: Saved::Never,
             uses_vectors: [false; TASKS],
         }
@@ -139,9 +167,13 @@ impl Now {
 
     /// What all forms do before the stack changes. Returns where the stack pointer has to be kept and
     /// the one to go on with.
-    fn hand_over(&mut self, from: usize, to: usize) -> (*mut u64, u64) {
+    fn hand_over(&mut self, time: u64, from: usize, to: usize) -> (*mut u64, u64) {
+        if from != MAIN {
+            self.counts.used[from] += time - self.since;
+        }
+        self.since = time;
         if to != MAIN {
-            self.turns[to] += 1;
+            self.counts.turns[to] += 1;
         }
         if self.saves_vectors(from) {
             vectors::save(from);
@@ -158,8 +190,34 @@ impl Now {
 
 static NOW: Shared<Now> = Shared::new(Now::new(Way::GivingUp, 0));
 
-/// The timer came in the way "asked", and the task has not looked yet.
+/// The timer came in the way "asked" and the task has not looked yet, or while switching was held back.
 static MARK: AtomicBool = AtomicBool::new(false);
+
+/// How many `HeldBack` there are. Not 0: the timer only leaves a mark.
+static HELD_BACK: AtomicU64 = AtomicU64::new(0);
+
+/// No other task gets the CPU while this lives. Interrupts stay on. The turn is over when it is
+/// dropped, if the timer came in between.
+pub struct HeldBack(());
+
+impl HeldBack {
+    pub fn new() -> Self {
+        // Not one step, but whoever cuts in between leaves the count as it was.
+        HELD_BACK.store(HELD_BACK.load(Relaxed) + 1, Relaxed);
+        compiler_fence(SeqCst);
+        HeldBack(())
+    }
+}
+
+impl Drop for HeldBack {
+    fn drop(&mut self) {
+        compiler_fence(SeqCst);
+        HELD_BACK.store(HELD_BACK.load(Relaxed) - 1, Relaxed);
+        if HELD_BACK.load(Relaxed) == 0 {
+            look();
+        }
+    }
+}
 
 /// Where each task goes on, then where the main stack does.
 static STACK_POINTERS: [AtomicU64; TASKS + 1] = [const { AtomicU64::new(0) }; TASKS + 1];
@@ -178,6 +236,7 @@ pub fn begin(way: Way, turn: u64) {
     set_handler(timer::TIMER, entry);
     set_handler(switch::SWITCH_FRAME, switch::switch_frame_entry);
     MARK.store(false, Relaxed);
+    HELD_BACK.store(0, Relaxed);
     *NOW.borrow() = Now::new(way, turn);
 }
 
@@ -185,6 +244,18 @@ pub fn begin(way: Way, turn: u64) {
 pub fn save_vectors(saved: Saved) {
     let _off = InterruptsOff::new();
     NOW.borrow().vectors = saved;
+}
+
+/// After `begin`. Runs instead of halting when no task is ready.
+pub fn halt_with(halt: fn()) {
+    let _off = InterruptsOff::new();
+    NOW.borrow().halt = halt;
+}
+
+/// After `begin`. Runs at each interrupt of the timer.
+pub fn at_tick(work: fn()) {
+    let _off = InterruptsOff::new();
+    NOW.borrow().at_tick = Some(work);
 }
 
 /// The task with this number uses vector registers.
@@ -204,6 +275,10 @@ pub fn start(task: usize, work: fn(u64), argument: u64) -> Result<(), Error> {
         Way::CutOffOtherFrame => first_frame,
         _ => first,
     };
+    assert!(
+        !Stack::Task(task).range().contains(&cpu::stack_pointer()),
+        "the CPU is on the stack of the new task"
+    );
     // SAFETY: the number was free, so the CPU has left the stack for good.
     let stack_pointer = unsafe { make(Stack::Task(task), first_turn) };
     STACK_POINTERS[task].store(stack_pointer, Relaxed);
@@ -232,15 +307,31 @@ pub fn running() -> usize {
     running.expect("called by a task")
 }
 
-/// How often the task that calls this got the CPU.
-pub fn turns() -> u64 {
+/// With the turn that is not over yet.
+pub fn counts() -> Counts {
     let _off = InterruptsOff::new();
     let now = NOW.borrow();
-    now.turns[now.queue.running().expect("called by a task")]
+    let mut counts = now.counts;
+    if let Some(running) = now.queue.running() {
+        counts.used[running] += cpu::now() - now.since;
+    }
+    counts
 }
 
 pub fn give_up() {
     change(|queue, time| queue.give_up(time));
+}
+
+/// Waits without having turns until the lock is free, and takes it.
+pub fn lock(lock: usize) {
+    change(|queue, time| queue.lock(time, lock));
+}
+
+/// The lock goes to the one that has waited longest. The caller goes on.
+pub fn unlock(lock: usize) {
+    let _off = InterruptsOff::new();
+    let unlocked = NOW.borrow().queue.unlock(lock);
+    unlocked.expect("a lock that the caller holds");
 }
 
 /// Gives up if the timer left a mark.
@@ -263,20 +354,22 @@ pub fn run(limit: u64) -> Ran {
         // Nobody is ready. From this check to the halt interrupts are off.
         let mut now = NOW.borrow();
         now.stack_was_left();
-        let end = if now.limit_reached || cpu::now() >= now.limit {
+        let end = if let Some(end) = now.end {
+            end
+        } else if cpu::now() >= now.limit {
             End::Limit
         } else if (0..TASKS).all(|task| now.queue.state(task) == Ok(State::Free)) {
             End::AllEnded
         } else {
-            now.halts += 1;
+            now.counts.halts += 1;
+            let halt = now.halt;
             drop(now);
-            cpu::halt_until_interrupt();
+            halt();
             continue;
         };
         return Ran {
             end,
-            cuts: now.cuts,
-            halts: now.halts,
+            counts: now.counts,
         };
     }
 }
@@ -290,7 +383,8 @@ fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
         now.stack_was_left();
         let from = now.queue.running();
         MARK.store(false, Relaxed);
-        let to = call(&mut now.queue, cpu::now()).expect("a call that fits");
+        let time = cpu::now();
+        let to = call(&mut now.queue, time).expect("a call that fits");
         if let Some(from) = from
             && now.queue.state(from) == Ok(State::Ended)
         {
@@ -300,35 +394,37 @@ fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
         if from == to {
             return;
         }
-        let pointers = now.hand_over(from.unwrap_or(MAIN), to.unwrap_or(MAIN));
+        assert!(HELD_BACK.load(Relaxed) == 0, "a switch that is held back");
+        let pointers = now.hand_over(time, from.unwrap_or(MAIN), to.unwrap_or(MAIN));
         (now.way, pointers)
     };
     // SAFETY: the library returns a task that waits in the same function, was cut off in the form
     // that goes with it, or is new. It returns `None` only if there is the main stack, which called
     // `run`. Interrupts are off.
-    unsafe {
-        match way {
-            Way::CutOffOtherFrame => switch::switch_frame(save, load),
-            _ => switch::switch(save, load),
-        }
-    }
+    unsafe { switch_in(way, save, load) };
 }
 
 /// The interrupt of the timer. If the CPU goes to somebody else, returns what `hand_over` does.
 fn tick() -> Option<(*mut u64, u64)> {
     // Before the switch: the next task runs outside of this interrupt.
     timer::end_of_interrupt();
+    let at_tick = NOW.borrow().at_tick;
+    if let Some(work) = at_tick {
+        work();
+    }
     let mut now = NOW.borrow();
+    now.counts.ticks += 1;
     now.timer = None;
     // On the main stack `run` looks again after its halt.
     let from = now.queue.running()?;
     now.stack_was_left();
     let time = cpu::now();
     if time >= now.limit {
-        now.limit_reached = true;
-        return Some(now.hand_over(from, MAIN));
+        now.end = Some(End::Limit);
+        return Some(now.hand_over(time, from, MAIN));
     }
-    if now.way == Way::Asked && now.queue.next_tick().is_some_and(|next| next <= time) {
+    let only_marks = now.way == Way::Asked || HELD_BACK.load(Relaxed) != 0;
+    if only_marks && now.queue.next_tick().is_some_and(|next| next <= time) {
         MARK.store(true, Relaxed);
         // The next one is set when the task has looked. Until then only the limit counts.
         let limit = now.limit;
@@ -336,7 +432,7 @@ fn tick() -> Option<(*mut u64, u64)> {
         now.timer = Some(limit);
         return None;
     }
-    let to = if now.way == Way::Asked {
+    let to = if only_marks {
         from
     } else {
         now.queue.tick(time).expect("at least the one that ran")
@@ -345,8 +441,8 @@ fn tick() -> Option<(*mut u64, u64)> {
     if from == to {
         return None;
     }
-    now.cuts += 1;
-    Some(now.hand_over(from, to))
+    now.counts.cuts += 1;
+    Some(now.hand_over(time, from, to))
 }
 
 pub extern "C" fn tick_switch_inside() {
@@ -363,6 +459,31 @@ pub extern "C" fn tick_other_frame(frame: u64) -> u64 {
             // SAFETY: the place for the stack pointer of the task that was cut off.
             unsafe { save.write(frame) };
             load
+        }
+    }
+}
+
+/// Leaves the running task where it is, and `run` returns. For the handler of an exception.
+pub fn abandon() -> ! {
+    let (way, (save, load)) = {
+        let mut now = NOW.borrow();
+        now.end = Some(End::Exception);
+        let from = now.queue.running().expect("a task that runs");
+        (now.way, now.hand_over(cpu::now(), from, MAIN))
+    };
+    // SAFETY: the main stack waits in `run`. Nobody goes on with what is saved here.
+    unsafe { switch_in(way, save, load) };
+    unreachable!("a task that was abandoned goes on")
+}
+
+/// # Safety
+/// As for `switch`. The other one lost the CPU in the same way.
+unsafe fn switch_in(way: Way, save: *mut u64, load: u64) {
+    // SAFETY: the caller answers for it.
+    unsafe {
+        match way {
+            Way::CutOffOtherFrame => switch::switch_frame(save, load),
+            _ => switch::switch(save, load),
         }
     }
 }

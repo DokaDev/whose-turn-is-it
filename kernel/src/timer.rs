@@ -32,6 +32,7 @@ const MASKED: u64 = 1 << 16;
 const INITIAL_COUNT: u32 = 0x838;
 const CURRENT_COUNT: u32 = 0x839;
 const DIVIDE: u32 = 0x83e;
+const TO_ITSELF: u32 = 0x83f;
 const DIVIDE_BY_1: u64 = 0b1011;
 
 /// Steps of the time stamp counter, and of the timer, in `MEASURED_MS`.
@@ -121,6 +122,19 @@ pub fn set(time: u64) {
     let count = (scale(steps, timer, clock) + 1).min(u64::from(u32::MAX));
     // SAFETY: the vector has a gate since `tasks::begin`.
     unsafe { write(INITIAL_COUNT, count) };
+}
+
+/// Whether an interrupt of the timer waits for interrupts to be turned on.
+pub fn is_waiting() -> bool {
+    // SAFETY: reading it changes nothing.
+    let requested = unsafe { read(REQUESTED + TIMER as u32 / 32) };
+    requested >> (TIMER % 32) & 1 != 0
+}
+
+/// The CPU sends itself an interrupt that looks like one of the timer.
+pub fn interrupt_now() {
+    // SAFETY: as in `set`.
+    unsafe { write(TO_ITSELF, TIMER) };
 }
 
 /// Without it no other interrupt of the timer comes.

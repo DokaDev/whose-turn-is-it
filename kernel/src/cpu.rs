@@ -14,6 +14,13 @@ pub fn interrupts_are_on() -> bool {
     flags & INTERRUPTS != 0
 }
 
+pub fn stack_pointer() -> u64 {
+    let value: u64;
+    // SAFETY: only reads the register.
+    unsafe { asm!("mov {}, rsp", out(reg) value, options(nomem, nostack, preserves_flags)) };
+    value
+}
+
 /// Turns them on with the next instruction, halts until one has been handled, and turns them off again.
 /// `sti` holds interrupts back for one instruction. So one that has been waiting ends the halt, and
 /// none can come between the two.

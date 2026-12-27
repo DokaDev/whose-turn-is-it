@@ -2,11 +2,13 @@
 //! The interrupt table, and the report every exception ends in.
 
 use core::arch::{asm, global_asm};
-use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use core::ops::Range;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 use crate::machine;
 use crate::segments::{self, Table};
 use crate::stacks::Stack;
+use crate::tasks;
 
 /// Of the exceptions.
 const COUNT: usize = 32;
@@ -24,6 +26,7 @@ static EXPECTED: [AtomicU64; 3] = [
     AtomicU64::new(0),
     AtomicU64::new(0),
 ];
+static IN_TASK: AtomicBool = AtomicBool::new(false);
 
 const NAMES: [&str; COUNT] = [
     "DE", "DB", "NMI", "BP", "OF", "BR", "UD", "NM", "DF", "9", "TS", "NP", "SS", "GP", "PF", "15",
@@ -136,18 +139,19 @@ fn set_gate(vector: u64, entry: u64, stack: u8) {
 }
 
 /// From now on this exception, with an address in this range, is what the run is made for.
-#[cfg(any(
-    feature = "page-fault",
-    feature = "main-overflow",
-    feature = "task-overflow"
-))]
-pub fn expect(vector: u64, addresses: core::ops::Range<u64>) {
+pub fn expect(vector: u64, addresses: Range<u64>) {
     EXPECTED[1].store(addresses.start, Relaxed);
     EXPECTED[2].store(addresses.end - 1, Relaxed);
     EXPECTED[0].store(vector, Relaxed);
 }
 
-/// Called by the entries. Ends the machine.
+/// The same in a task. The report does not end the machine, but `tasks::run`.
+pub fn expect_in_task(vector: u64, addresses: Range<u64>) {
+    IN_TASK.store(true, Relaxed);
+    expect(vector, addresses);
+}
+
+/// Called by the entries. Ends the machine, or the tasks if one of them is expected to cause this.
 extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
     println!(
         "\nEXCEPTION vector={} name={} error={:#x} cr2={cr2:#x} rip={:#x} rsp={:#x}",
@@ -167,6 +171,11 @@ extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
     let [vector, first, last] = EXPECTED.each_ref().map(|word| word.load(Relaxed));
     let expected = frame.vector == vector && (first..=last).contains(&cr2);
     println!("EXCEPTION_EXPECTED {expected}");
+    if expected && IN_TASK.swap(false, Relaxed) {
+        EXPECTED[0].store(u64::MAX, Relaxed);
+        // The CPU keeps no record of being in a handler, so it can be left for another stack.
+        tasks::abandon();
+    }
     machine::exit(if expected {
         machine::SUCCESS
     } else {

@@ -2,16 +2,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build the kernel, start it in QEMU with the loader of first-light, print the serial output:
 #   tools/boot.sh [kvm|tcg] [MiB] [run]
-# A run is a feature of kernel/Cargo.toml. Without one the kernel does everything that ends well.
+# A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
 #     page-fault      ends in the report of a page fault
 #     main-overflow   the main stack runs over its end: a double fault, and the report names the stack
-#     task-overflow   the same with the stack of a task
 # Runs on the host. Exit status 0 only if the kernel reported success. Leaves kernel.log in build/.
 set -eu
 accel=${1:-kvm} memory=${2:-256} run=${3:-}
 case $accel in
-    kvm) cpu=host limit=30 ;;
-    tcg) cpu=max limit=120 ;;
+    kvm) cpu=host limit=60 ;;
+    tcg) cpu=max limit=240 ;;
     *) echo "usage: tools/boot.sh [kvm|tcg] [MiB] [run]" >&2; exit 2 ;;
 esac
 root=$(cd "$(dirname "$0")/.." && pwd)

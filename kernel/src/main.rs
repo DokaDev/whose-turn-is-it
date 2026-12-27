@@ -21,8 +21,6 @@ use core::arch::naked_asm;
 use core::panic::PanicInfo;
 
 use boot_info::BootInfo;
-use tasks::Way;
-use vectors::Saved;
 
 /// Leaves the stack of the loader, which has no guard page. BootInfo stays in `rdi`.
 #[unsafe(naked)]
@@ -60,65 +58,24 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     #[cfg(feature = "main-overflow")]
     {
         exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Main.guard());
-        overflow(0);
+        tries::fill_stack();
     }
     assert!(tries::switch_alone(), "everything else needs the switch");
     if !timer::start() || !vectors::start() {
         machine::exit(machine::FAILURE);
     }
-    #[cfg(feature = "task-overflow")]
-    {
-        exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Task(3).guard());
-        tasks::begin(Way::GivingUp, 0);
-        for task in 0..stacks::TASKS {
-            tasks::start(task, overflow_third, 0).expect("a free number");
-        }
-        tasks::run(timer::from_us(1_000_000));
-    }
-    let mut success = tries::giving_up();
-    for way in Way::ALL {
-        success &= tries::registers(way);
-        success &= tries::asleep(way);
-    }
-    for way in Way::ALL.into_iter().filter(|way| way.cuts_off()) {
-        for bits in [128, 256] {
-            for saved in [Saved::Never, Saved::ForUsers, Saved::Always] {
-                success &= tries::vectors(way, bits, saved);
-            }
-        }
-    }
-    let nobody_asked = timer::nobody_asked_count();
-    println!("KERNEL_END success={success} interrupts_nobody_asked_for={nobody_asked}");
-    let made_for_exception = cfg!(any(
-        feature = "page-fault",
-        feature = "main-overflow",
-        feature = "task-overflow"
-    ));
-    machine::exit(if success && !made_for_exception {
+    let (made, as_expected) = tries::all();
+    println!(
+        "KERNEL_END tries={made} as_expected={as_expected} interrupts_nobody_asked_for={}",
+        timer::nobody_asked_count()
+    );
+    // A run that is made for an exception does not get here.
+    let made_for_exception = cfg!(any(feature = "page-fault", feature = "main-overflow"));
+    machine::exit(if made == as_expected && !made_for_exception {
         machine::SUCCESS
     } else {
         machine::FAILURE
     })
-}
-
-/// All tasks give up some turns, then one of them fills its stack.
-#[cfg(feature = "task-overflow")]
-fn overflow_third(_: u64) {
-    for _ in 0..10 {
-        tasks::give_up();
-    }
-    if tasks::running() == 3 {
-        overflow(0);
-    }
-}
-
-/// Calls itself until the stack is full.
-#[cfg(any(feature = "main-overflow", feature = "task-overflow"))]
-#[inline(never)]
-#[allow(unconditional_recursion)]
-fn overflow(depth: u64) -> u64 {
-    use core::hint::black_box;
-    black_box(overflow(black_box(depth) + 1)) + depth
 }
 
 #[panic_handler]
