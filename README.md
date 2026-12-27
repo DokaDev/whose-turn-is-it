@@ -3,7 +3,7 @@
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
 
-2026-12-27: started. Nothing is tried yet.
+2026-12-27: started. The kernel starts and reports exceptions, there are no tasks yet.
 
 ## Questions
 
@@ -30,6 +30,6 @@ What is to be tried and how: [plan.md](docs/plan.md).
 
 ## To repeat
 
-Needs podman, and the submodule: `git submodule update --init`. There is only the container with the tools so far: `./dev <command>`.
+Needs podman and make, and the submodule: `git submodule update --init`. `make check` checks and builds every run of the kernel, `make boot` starts them in QEMU, `tools/boot.sh tcg` does it without KVM.
 
 GPL-2.0-or-later.
