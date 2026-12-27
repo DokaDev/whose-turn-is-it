@@ -11,7 +11,7 @@ use crate::cpu::{self, InterruptsOff};
 use crate::tasks::{self, Way};
 use crate::timer;
 
-use super::{LIMIT_US, TURN_US, report, unless_time_is_over};
+use super::{LIMIT_US, TURN_US, compute_until, report, unless_time_is_over};
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
@@ -109,6 +109,64 @@ pub fn holder_is_cut_off(way: Way, waiting: Waiting) -> bool {
         expected,
         unless_time_is_over(ran.end, came_out),
         format_args!("lost_us={lost:?} turn_us={TURN_US}"),
+    )
+}
+
+/// Tasks that hold the same lock most of the time, wait for it in a loop, and look at the mark while
+/// they do not hold it. How many turns pass with nothing but waiting?
+pub fn often_held(way: Way) -> bool {
+    const COUNT: usize = 4;
+    /// How much of its time each task has had the lock, and how often. A wait may never end.
+    static HELD: [AtomicU64; COUNT] = [const { AtomicU64::new(0) }; COUNT];
+    static TIMES: [AtomicU64; COUNT] = [const { AtomicU64::new(0) }; COUNT];
+    static CUT_WITH_LOCK: AtomicU64 = AtomicU64::new(0);
+
+    fn hold_often(_: u64) {
+        let own = tasks::running();
+        loop {
+            Waiting::InALoop.take();
+            let taken = tasks::counts();
+            compute_until(cpu::now() + timer::from_us(TURN_US / 10));
+            let now = tasks::counts();
+            Waiting::InALoop.give_back();
+            HELD[own].fetch_add(now.used[own] - taken.used[own], Relaxed);
+            TIMES[own].fetch_add(1, Relaxed);
+            CUT_WITH_LOCK.fetch_add(u64::from(now.turns[own] != taken.turns[own]), Relaxed);
+            tasks::look();
+        }
+    }
+
+    TAKEN.store(false, Relaxed);
+    tasks::begin(way, timer::from_us(TURN_US));
+    for task in 0..COUNT {
+        tasks::start(task, hold_often, 0).expect("a free number");
+    }
+    let ran = tasks::run(timer::from_us(200_000));
+    let held: u64 = HELD.iter().map(|held| held.swap(0, Relaxed)).sum();
+    let times = TIMES.each_ref().map(|times| times.swap(0, Relaxed));
+    let cut_with_lock = CUT_WITH_LOCK.swap(0, Relaxed);
+    let share = 100 - 100 * held / ran.counts.used.iter().sum::<u64>();
+    let turns: u64 = ran.counts.turns.iter().sum();
+    let came_out = match share {
+        _ if turns < 20 => "too_few_turns",
+        ..20 => "little_lost",
+        50.. => "more_than_half_lost",
+        _ => "some_lost",
+    };
+    let expected = if way == Way::AskedFirst {
+        "little_lost"
+    } else {
+        "more_than_half_lost"
+    };
+    report(
+        format_args!("often_held way={way}"),
+        expected,
+        came_out,
+        format_args!(
+            "turns={turns} cuts={} cut_with_lock={cut_with_lock} had_it={times:?} \
+             waited_percent={share}",
+            ran.counts.cuts
+        ),
     )
 }
 

@@ -70,6 +70,7 @@ pub fn all() -> (usize, usize) {
         count(time::interrupts_off(way));
         count(memory::additions(way, Protection::InterruptsOff));
         count(memory::additions(way, Protection::HeldBack));
+        count(memory::additions(way, Protection::StartedAgain));
         for waiting in Waiting::ALL {
             count(locks::holder_is_cut_off(way, waiting));
         }
@@ -82,6 +83,13 @@ pub fn all() -> (usize, usize) {
         for stretch in &steps::STRETCHES {
             count(steps::cut_everywhere(way, stretch));
         }
+    }
+    count(time::one_never_gives_up(Way::AskedFirst));
+    for looks in [true, false] {
+        count(time::asked_first(looks));
+    }
+    for way in [Way::CutOffSwitchInside, Way::AskedFirst] {
+        count(locks::often_held(way));
     }
     (tries, as_expected)
 }
@@ -105,7 +113,7 @@ fn is_time_left() -> bool {
 fn cooperate(way: Way) {
     match way {
         Way::GivingUp => tasks::give_up(),
-        Way::Asked => tasks::look(),
+        Way::Asked | Way::AskedFirst => tasks::look(),
         Way::CutOffOtherFrame | Way::CutOffSwitchInside => {}
     }
 }

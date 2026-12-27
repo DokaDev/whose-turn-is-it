@@ -5,6 +5,8 @@
 
 use core::array;
 use core::fmt;
+use core::mem;
+use core::ops::Range;
 use core::sync::atomic::{
     AtomicBool, AtomicU64,
     Ordering::{Relaxed, SeqCst},
@@ -37,9 +39,12 @@ pub enum Way {
     CutOffOtherFrame,
     /// Anywhere. The interrupt calls the same switch as a task that gives up.
     CutOffSwitchInside,
+    /// Where it looks at the mark. If it has not done so by the next tick, anywhere, as before.
+    AskedFirst,
 }
 
 impl Way {
+    /// Those of which every try has something to say.
     pub const ALL: [Way; 4] = [
         Way::GivingUp,
         Way::Asked,
@@ -48,7 +53,7 @@ impl Way {
     ];
 
     pub fn cuts_off(self) -> bool {
-        matches!(self, Way::CutOffOtherFrame | Way::CutOffSwitchInside)
+        !matches!(self, Way::GivingUp | Way::Asked)
     }
 }
 
@@ -59,6 +64,7 @@ impl fmt::Display for Way {
             Way::Asked => "asked",
             Way::CutOffOtherFrame => "cut_off_other_frame",
             Way::CutOffSwitchInside => "cut_off_switch_inside",
+            Way::AskedFirst => "asked_first",
         })
     }
 }
@@ -109,6 +115,10 @@ struct Now {
     since: u64,
     /// What `run` does when no task is ready, with interrupts off.
     halt: fn(),
+    /// As `begin` got it.
+    turn: u64,
+    /// A task that is cut off in this code goes on at its start.
+    starts_again: Range<u64>,
     /// Called at each interrupt of the timer, before anything else is looked at, with the address of
     /// the instruction before which it came.
     at_tick: Option<fn(u64)>,
@@ -137,6 +147,8 @@ impl Now {
             },
             since: 0,
             halt: cpu::halt_until_interrupt,
+            turn,
+            starts_again: 0..0,
             at_tick: None,
             no_ticks: false,
             vectors: Saved::Never,
@@ -223,6 +235,17 @@ impl HeldBack {
         compiler_fence(SeqCst);
         HeldBack(())
     }
+
+    /// The wrong order, for a try. A mark that is left after the look at it stays until the next tick.
+    pub fn end_looking_first(self) {
+        let mark = MARK.load(Relaxed);
+        compiler_fence(SeqCst);
+        HELD_BACK.store(HELD_BACK.load(Relaxed) - 1, Relaxed);
+        if mark && HELD_BACK.load(Relaxed) == 0 {
+            look();
+        }
+        mem::forget(self);
+    }
 }
 
 impl Drop for HeldBack {
@@ -272,6 +295,13 @@ pub fn halt_with(halt: fn()) {
 pub fn at_tick(work: fn(u64)) {
     let _off = InterruptsOff::new();
     NOW.borrow().at_tick = Some(work);
+}
+
+/// After `begin`. A task that is cut off before any instruction of this code but the first goes on at
+/// the first one.
+pub fn start_again_in(code: Range<u64>) {
+    let _off = InterruptsOff::new();
+    NOW.borrow().starts_again = code;
 }
 
 /// After `begin`. The timer does not come at the end of a turn. Somebody else sends its interrupt.
@@ -426,14 +456,14 @@ fn change(call: impl FnOnce(&mut Queue, u64) -> Result<Option<usize>, Error>) {
     unsafe { switch_in(way, save, load) };
 }
 
-/// The interrupt of the timer, before the instruction at this address. If the CPU goes to somebody
+/// The interrupt of the timer, with the address where the task goes on. If the CPU goes to somebody
 /// else, returns what `hand_over` does.
-fn tick(address: u64) -> Option<(*mut u64, u64)> {
+fn tick(address: &mut u64) -> Option<(*mut u64, u64)> {
     // Before the switch: the next task runs outside of this interrupt.
     timer::end_of_interrupt();
     let at_tick = NOW.borrow().at_tick;
     if let Some(work) = at_tick {
-        work(address);
+        work(*address);
     }
     let mut now = NOW.borrow();
     now.counts.ticks += 1;
@@ -446,18 +476,28 @@ fn tick(address: u64) -> Option<(*mut u64, u64)> {
         now.end = Some(End::Limit);
         return Some(now.hand_over(time, from, MAIN));
     }
-    let only_marks = now.way == Way::Asked || HELD_BACK.load(Relaxed) != 0;
+    let asks = match now.way {
+        Way::Asked => true,
+        Way::AskedFirst => !MARK.load(Relaxed),
+        _ => false,
+    };
+    let only_marks = asks || HELD_BACK.load(Relaxed) != 0;
     if only_marks && now.queue.next_tick().is_some_and(|next| next <= time) {
         MARK.store(true, Relaxed);
-        // The next one is set when the task has looked. Until then only the limit counts.
-        let limit = now.limit;
-        timer::set(limit);
-        now.timer = Some(limit);
+        // If the task has not looked by then, it is cut off or the mark is set once more.
+        let next = if now.no_ticks {
+            now.limit
+        } else {
+            time.saturating_add(now.turn).min(now.limit)
+        };
+        timer::set(next);
+        now.timer = Some(next);
         return None;
     }
     let to = if only_marks {
         from
     } else {
+        MARK.store(false, Relaxed);
         now.queue.tick(time).expect("at least the one that ran")
     };
     now.set_timer();
@@ -465,17 +505,20 @@ fn tick(address: u64) -> Option<(*mut u64, u64)> {
         return None;
     }
     now.counts.cuts += 1;
+    if now.starts_again.contains(address) {
+        *address = now.starts_again.start;
+    }
     Some(now.hand_over(time, from, to))
 }
 
-pub extern "C" fn tick_switch_inside(address: u64) {
+pub extern "C" fn tick_switch_inside(address: &mut u64) {
     if let Some((save, load)) = tick(address) {
         // SAFETY: as in `change`.
         unsafe { switch::switch(save, load) };
     }
 }
 
-pub extern "C" fn tick_other_frame(frame: u64, address: u64) -> u64 {
+pub extern "C" fn tick_other_frame(frame: u64, address: &mut u64) -> u64 {
     match tick(address) {
         None => frame,
         Some((save, load)) => {

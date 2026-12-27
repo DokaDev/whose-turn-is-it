@@ -20,7 +20,7 @@ use crate::tasks::{self, HeldBack, Way};
 use crate::timer;
 
 use super::locks::Waiting;
-use super::memory::{NUMBER, add_one};
+use super::memory::{NUMBER, add_one, add_one_again, started_again};
 use super::{LIMIT_US, report, unless_time_is_over};
 
 const TRAP: u64 = 1 << 8;
@@ -121,7 +121,8 @@ extern "C" fn in_steps(work: extern "C" fn()) {
 }
 
 /// Both tasks do the same work once. Afterwards the number is 2 and no register has changed, or the
-/// place where the first one was cut off is one where something went wrong.
+/// place where the first one was cut off is one where something went wrong. If the second one has not
+/// begun when the first one is done, the first one kept the CPU although its turn was over: late.
 pub struct Stretch {
     name: &'static str,
     work: extern "C" fn(),
@@ -131,8 +132,9 @@ pub struct Stretch {
 
 const RIGHT: &str = "right_at_all_places";
 const WRONG_AT_3: &str = "wrong_at_3_places";
+const LATE: &str = "right_but_late_at_some_places";
 
-pub static STRETCHES: [Stretch; 6] = [
+pub static STRETCHES: [Stretch; 8] = [
     Stretch {
         name: "addition",
         work: addition,
@@ -147,6 +149,16 @@ pub static STRETCHES: [Stretch; 6] = [
     Stretch {
         name: "addition_held_back",
         work: addition_held_back,
+        expected: RIGHT,
+    },
+    Stretch {
+        name: "addition_held_back_looking_first",
+        work: addition_held_back_looking_first,
+        expected: LATE,
+    },
+    Stretch {
+        name: "addition_started_again",
+        work: add_one_again,
         expected: RIGHT,
     },
     Stretch {
@@ -178,6 +190,12 @@ extern "C" fn addition_interrupts_off() {
 extern "C" fn addition_held_back() {
     let _held_back = HeldBack::new();
     add_one();
+}
+
+extern "C" fn addition_held_back_looking_first() {
+    let held_back = HeldBack::new();
+    add_one();
+    held_back.end_looking_first();
 }
 
 extern "C" fn lock_asleep() {
@@ -277,6 +295,7 @@ pub fn cut_everywhere(way: Way, stretch: &'static Stretch) -> bool {
     // Every tick ends a turn.
     tasks::begin(way, 0);
     tasks::no_ticks();
+    tasks::start_again_in(started_again());
     tasks::at_tick(came);
     tasks::start(0, first, 0).expect("a free number");
     tasks::start(1, second, 0).expect("a free number");
@@ -287,10 +306,12 @@ pub fn cut_everywhere(way: Way, stretch: &'static Stretch) -> bool {
 
     let [steps, places, cut, between, wrong] =
         [&STEPS, &PLACES, &CUT, &OTHER_BETWEEN, &WRONG].map(|counter| counter.load(Relaxed));
-    let came_out = match wrong {
-        _ if places == 0 || cut != places || between != places => "not_cut_everywhere",
-        0 => RIGHT,
-        3 => WRONG_AT_3,
+    let late = cut - between;
+    let came_out = match (wrong, late) {
+        _ if places == 0 || cut != places => "not_cut_everywhere",
+        (0, 0) => RIGHT,
+        (3, 0) => WRONG_AT_3,
+        (0, _) => LATE,
         _ => "wrong_at_other_places",
     };
     report(
@@ -298,8 +319,8 @@ pub fn cut_everywhere(way: Way, stretch: &'static Stretch) -> bool {
         stretch.expected,
         unless_time_is_over(ran.end, came_out),
         format_args!(
-            "instructions={steps} places={places} cut={cut} other_ran_between={between} \
-             wrong={wrong} time_us={time_us}"
+            "instructions={steps} places={places} cut={cut} wrong={wrong} late={late} \
+             time_us={time_us}"
         ),
     )
 }

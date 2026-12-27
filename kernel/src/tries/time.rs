@@ -56,9 +56,10 @@ pub fn asleep(way: Way) -> bool {
 pub fn one_never_gives_up(way: Way) -> bool {
     const TIME_US: u64 = 50_000;
     static STARTED: AtomicU64 = AtomicU64::new(0);
-    /// When another task ran first, and how many turns task 0 had had by then.
+    /// When another task ran first, and how many turns task 0 and how many ticks there were by then.
     static OTHER_RAN: AtomicU64 = AtomicU64::new(0);
     static TURNS_BEFORE: AtomicU64 = AtomicU64::new(0);
+    static TICKS_BEFORE: AtomicU64 = AtomicU64::new(0);
 
     fn never(_: u64) {
         STARTED.store(cpu::now(), Relaxed);
@@ -66,7 +67,9 @@ pub fn one_never_gives_up(way: Way) -> bool {
     }
     fn others(asked: u64) {
         if OTHER_RAN.load(Relaxed) == 0 {
-            TURNS_BEFORE.store(tasks::counts().turns[0], Relaxed);
+            let counts = tasks::counts();
+            TURNS_BEFORE.store(counts.turns[0], Relaxed);
+            TICKS_BEFORE.store(counts.ticks, Relaxed);
             OTHER_RAN.store(cpu::now(), Relaxed);
         }
         loop {
@@ -82,21 +85,24 @@ pub fn one_never_gives_up(way: Way) -> bool {
     tasks::begin(way, timer::from_us(TURN_US));
     tasks::start(0, never, 0).expect("a free number");
     for task in 1..3 {
-        tasks::start(task, others, u64::from(way == Way::Asked)).expect("a free number");
+        let asked = way == Way::Asked || way == Way::AskedFirst;
+        tasks::start(task, others, u64::from(asked)).expect("a free number");
     }
     let ran = tasks::run(timer::from_us(TIME_US));
     let other_ran = OTHER_RAN.load(Relaxed);
     let waited_us = timer::to_us(other_ran.saturating_sub(STARTED.load(Relaxed)));
-    let came_out = match (other_ran, TURNS_BEFORE.load(Relaxed)) {
+    let [turns, ticks] = [&TURNS_BEFORE, &TICKS_BEFORE].map(|counter| counter.load(Relaxed));
+    let came_out = match (other_ran, turns, ticks) {
         _ if ran.end != End::Limit => "ended",
-        (0, _) => "others_never_ran",
-        (_, 1) => "next_ran_after_one_turn",
+        (0, ..) => "others_never_ran",
+        (_, 1, 1) => "next_ran_after_one_turn",
+        (_, 1, 2) => "next_ran_after_two_turns",
         _ => "next_ran_later",
     };
-    let expected = if way.cuts_off() {
-        "next_ran_after_one_turn"
-    } else {
-        "others_never_ran"
+    let expected = match way {
+        Way::GivingUp | Way::Asked => "others_never_ran",
+        Way::CutOffOtherFrame | Way::CutOffSwitchInside => "next_ran_after_one_turn",
+        Way::AskedFirst => "next_ran_after_two_turns",
     };
     report(
         format_args!("one_never_gives_up way={way}"),
@@ -106,6 +112,46 @@ pub fn one_never_gives_up(way: Way) -> bool {
             "waited_us={waited_us} turns={:?} time_us={TIME_US}",
             &ran.counts.turns[..3]
         ),
+    )
+}
+
+/// How many turns of tasks that are asked first end with cutting off, if all look often enough and if
+/// none ever does.
+pub fn asked_first(looks: bool) -> bool {
+    fn compute(looks: u64) {
+        loop {
+            compute_until(cpu::now() + timer::from_us(TURN_US / 8));
+            if looks != 0 {
+                tasks::look();
+            }
+        }
+    }
+
+    tasks::begin(Way::AskedFirst, timer::from_us(TURN_US));
+    for task in 0..3 {
+        tasks::start(task, compute, u64::from(looks)).expect("a free number");
+    }
+    let ran = tasks::run(timer::from_us(100_000));
+    // The last turn ends with the time.
+    let turns = ran.counts.turns.iter().sum::<u64>() - 1;
+    let cuts = ran.counts.cuts;
+    // The machine itself may be interrupted between the tick and the look.
+    let came_out = match cuts {
+        _ if turns < 10 => "too_few_turns",
+        _ if cuts * 10 <= turns => "hardly_ever_cut_off",
+        _ if cuts == turns => "cut_off_each_time",
+        _ => "cut_off_now_and_then",
+    };
+    let expected = if looks {
+        "hardly_ever_cut_off"
+    } else {
+        "cut_off_each_time"
+    };
+    report(
+        format_args!("asked_first looks={looks}"),
+        expected,
+        came_out,
+        format_args!("turns={turns} cuts={cuts}"),
     )
 }
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! All tasks add to one number in memory: read, add, write.
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
+use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::cpu::InterruptsOff;
@@ -16,13 +17,16 @@ pub enum Protection {
     None,
     InterruptsOff,
     HeldBack,
+    /// Whoever is cut off inside reads the number once more.
+    StartedAgain,
 }
 
 impl Protection {
-    const ALL: [Protection; 3] = [
+    const ALL: [Protection; 4] = [
         Protection::None,
         Protection::InterruptsOff,
         Protection::HeldBack,
+        Protection::StartedAgain,
     ];
 }
 
@@ -47,6 +51,32 @@ pub fn add_one() {
     }
 }
 
+unsafe extern "C" {
+    /// Behind the last instruction of `add_one_again`. Only the address means something.
+    static behind_add_one_again: u8;
+}
+
+/// The same as code that can be started again at every place: nothing from before is needed, and only
+/// the last instruction writes.
+#[unsafe(naked)]
+pub extern "C" fn add_one_again() {
+    naked_asm!(
+        "mov rax, [rip + {number}]",
+        "jmp 2f",
+        "2:",
+        "add rax, 1",
+        "mov [rip + {number}], rax",
+        ".global behind_add_one_again", "behind_add_one_again:",
+        "ret",
+        number = sym NUMBER,
+    )
+}
+
+/// For `tasks::start_again_in`.
+pub fn started_again() -> Range<u64> {
+    add_one_again as *const () as u64..&raw const behind_add_one_again as u64
+}
+
 pub fn additions(way: Way, protection: Protection) -> bool {
     /// Between two looks at the clock. Then the task gives up or looks, in the ways where it has to.
     const AT_ONCE: u64 = 1000;
@@ -69,6 +99,7 @@ pub fn additions(way: Way, protection: Protection) -> bool {
                         let _held_back = HeldBack::new();
                         add_one();
                     }
+                    Protection::StartedAgain => add_one_again(),
                 }
             }
             made += AT_ONCE;
@@ -82,6 +113,9 @@ pub fn additions(way: Way, protection: Protection) -> bool {
     NUMBER.store(0, Relaxed);
     MADE.store(0, Relaxed);
     tasks::begin(way, timer::from_us(TURN_US));
+    if protection == Protection::StartedAgain {
+        tasks::start_again_in(started_again());
+    }
     for task in 0..TASKS {
         tasks::start(task, add, told).expect("a free number");
     }
