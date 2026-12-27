@@ -7,11 +7,15 @@ use core::cell::{RefCell, RefMut};
 
 const INTERRUPTS: u64 = 1 << 9;
 
-pub fn interrupts_are_on() -> bool {
+pub fn flags() -> u64 {
     let flags: u64;
     // SAFETY: only reads the flags. No `nomem`: what needs interrupts off stays behind this.
     unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(preserves_flags)) };
-    flags & INTERRUPTS != 0
+    flags
+}
+
+pub fn interrupts_are_on() -> bool {
+    flags() & INTERRUPTS != 0
 }
 
 pub fn stack_pointer() -> u64 {

@@ -6,6 +6,7 @@
 #     page-fault      ends in the report of a page fault
 #     main-overflow   the main stack runs over its end: a double fault, and the report names the stack
 # Runs on the host. Exit status 0 only if the kernel reported success. Leaves kernel.log in build/.
+# BOOT_LIMIT changes the limit in time, in seconds.
 set -eu
 accel=${1:-kvm} memory=${2:-256} run=${3:-}
 case $accel in
@@ -13,6 +14,7 @@ case $accel in
     tcg) cpu=max limit=240 ;;
     *) echo "usage: tools/boot.sh [kvm|tcg] [MiB] [run]" >&2; exit 2 ;;
 esac
+limit=${BOOT_LIMIT:-$limit}
 root=$(cd "$(dirname "$0")/.." && pwd)
 loader=$root/first-light
 if [ ! -e "$loader/dev" ]; then

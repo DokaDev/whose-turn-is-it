@@ -177,6 +177,15 @@ pub fn general(way: Way) -> bool {
         }
     }
 
+    /// Compiled code counts on it being clear, but only string instructions show that it is not. The
+    /// handler may have none.
+    fn direction_is_clear(_: u64) {
+        const DIRECTION: u64 = 1 << 10;
+        if cpu::flags() & DIRECTION != 0 {
+            CHANGED.fetch_add(1, Relaxed);
+        }
+    }
+
     fn over_calls(asked: u64) {
         extern "C" fn look(_: *mut u64, _: u64) {
             tasks::look();
@@ -197,6 +206,7 @@ pub fn general(way: Way) -> bool {
     }
 
     tasks::begin(way, timer::from_us(TURN_US));
+    tasks::at_tick(direction_is_clear);
     let (work, argument): (fn(u64), u64) = if way.cuts_off() {
         (over_cuts, rounds_in(TURN_US / 8))
     } else {
@@ -229,6 +239,12 @@ fn rounds_in(microseconds: u64) -> u64 {
     ROUNDS * timer::from_us(microseconds) / (cpu::now() - start)
 }
 
+/// The bits of the control registers in which a task that has just begun differs from a CPU after a
+/// reset.
+fn left_by_others() -> u64 {
+    known::read_control() ^ known::control(0)
+}
+
 /// Two tasks that round differently, and only give up or look at the mark. If the control registers are
 /// not saved, one has to find the rounding of the other.
 pub fn rounding(way: Way, saved: Saved) -> bool {
@@ -236,15 +252,18 @@ pub fn rounding(way: Way, saved: Saved) -> bool {
 
     fn round(way: u64) {
         let own = known::control(1 + tasks::running() as u64);
+        count(left_by_others());
         while more_wanted() {
             known::set_control(own);
             let before = own_turns();
             cooperate(Way::ALL[way as usize]);
-            let changed = known::read_control() ^ own;
+            count(known::read_control() ^ own);
             COMPARED.fetch_add(own_turns() - before, Relaxed);
-            CHANGED.fetch_add(u64::from(changed as u32 != 0), Relaxed);
-            CHANGED_X87.fetch_add(u64::from(changed >> 32 != 0), Relaxed);
         }
+    }
+    fn count(changed: u64) {
+        CHANGED.fetch_add(u64::from(changed as u32 != 0), Relaxed);
+        CHANGED_X87.fetch_add(u64::from(changed >> 32 != 0), Relaxed);
     }
 
     tasks::begin(way, timer::from_us(TURN_US));
@@ -281,6 +300,7 @@ pub fn vectors(way: Way, bits: u64, saved: Saved) -> bool {
     static ROUNDS: AtomicU64 = AtomicU64::new(0);
 
     fn use_vectors(bits: u64) {
+        CHANGED.fetch_add(u64::from(left_by_others() != 0), Relaxed);
         let task = tasks::running() as u64;
         let mut turn = 0;
         while more_wanted() {
