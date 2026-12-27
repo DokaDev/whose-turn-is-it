@@ -69,4 +69,10 @@ Not covered by that: what only a real interrupt does, such as ending it at the i
 | the interrupt of the timer | setting the timer, from the time it is due to the first instruction of the handler, ending it |
 | the length of a turn | 0.1, 1, 10 and 100 ms: share of the time that is lost, longest wait with 2 and with 8 tasks |
 
-In a virtual machine the interrupt of the timer is mostly the way out of the machine and back. Rows with such instructions are marked. What they cost on a CPU without a virtual machine stays open.
+The timer runs once and is set again at each tick, for all lengths. KVM does not let a periodic timer run faster than every 200 µs and says nothing about it. Each length is checked against the time stamp counter.
+
+In a virtual machine:
+
+- The interrupt of the timer is mostly the way out of the machine and back. Rows with such instructions are marked. What they cost on a CPU without a virtual machine stays open.
+- The time to wake up from `HLT` depends on how long the CPU was halted, because KVM first waits in a loop for a while before it lets go of the real CPU.
+- A loop with `PAUSE` leaves the machine now and then.
