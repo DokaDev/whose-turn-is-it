@@ -41,7 +41,14 @@ What goes wrong on purpose ends in the kernel's own report, with a limit in time
 
 ## Cut off after every instruction
 
-A timer cuts a stretch of code at a few places, by luck. The CPU can also raise a debug exception after each instruction (trap flag). The handler takes it for a tick if interrupts were on at that place. So a stretch of code can be cut off after its first instruction, then again from the start after its second, and so on until every place had its turn. A race between two tasks then shows every time, and code that passes is right at all places, not at those that were hit.
+A timer cuts a stretch of code at a few places, by luck. The CPU can also raise a debug exception after each instruction (trap flag). The handler takes it for a tick if an interrupt could have come at that place: interrupts were on, and the instruction before was not the `STI` that turned them on. The CPU takes no interrupt before the instruction after that `STI` is done, but the debug exception may come there. So a stretch of code can be cut off after its first instruction, then again from the start after its second, and so on until every place had its turn. A race between two tasks then shows every time, and code that passes is right at all places, not at those that were hit.
+
+Places that come out differently:
+
+- After a load of `SS` there is no debug exception. No interrupt can come there either.
+- After `INT n` there is none, but an interrupt could come there.
+- `HLT` with the trap flag may halt or go on at once, depending on the machine.
+- A string instruction with `REP` is one place for each repetition.
 
 Not covered by that: what only a real interrupt does, such as ending it at the interrupt controller. Two switches within the same stretch are a second step, if the first one says too little.
 
