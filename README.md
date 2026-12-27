@@ -67,16 +67,17 @@ In the kernel, with KVM and without:
 
 ## Measurements
 
-KVM on one core of an AMD CPU, in a virtual machine that runs in another one. Ten boots, all numbers and how they were taken: [measurements.md](docs/measurements.md).
+KVM on an AMD CPU, one CPU of a virtual machine that runs in another one. Ten boots, all numbers and how they were taken: [measurements.md](docs/measurements.md).
 
 | What | Time |
 |---|---|
 | the switch alone, called | 1.7 ns |
-| a task gives up, with all that belongs to it | 23 ns |
-| the same through an interrupt, both forms | 95 ns |
+| a task gives up by a call ("switch inside") | 23 ns |
+| a task gives up by an interrupt ("other frame") | 95 ns |
+| a task gives up, and the timer is set for the next one | 9.2 µs |
 | all vector registers saved and loaded | 108 ns more |
-| other page tables | 96 ns more |
-| one tick of the timer, until the next task runs | 33 µs |
+| other page tables | 103 ns more, and later each page is translated again |
+| one tick of the timer, until the next task runs | 33 to 36 µs, after 10 ms and more 42 to 45 |
 
 | Turn | Lost, cut off | Lost, asked first | Wait for the next turn, 8 tasks |
 |---|---|---|---|
@@ -85,8 +86,8 @@ KVM on one core of an AMD CPU, in a virtual machine that runs in another one. Te
 | 10 ms | 0.4 %, calculated | 0.5 %, calculated | 70 ms |
 | 100 ms | 0.04 %, calculated | 0.05 %, calculated | 700 ms |
 
-- Nearly all of the 33 µs is the way out of the virtual machine and back, at least three times. The turn that is best here says nothing about a machine without that.
-- For these times it makes no difference which of the two forms cuts off.
+- About three quarters of the 33 µs are the way out of the virtual machine and back, 8.2 µs each time and at least three times. The turn that is best here says nothing about a machine without that.
+- For cutting off it makes no difference which of the two forms does it. For giving up it does: with "other frame" a task can only be left through an interrupt.
 - What a task had in the caches can cost more than the tick: with 1 MiB for each of 8 tasks, read in an order that the CPU cannot guess, 0.94 ms at the start of each turn.
 - Holding switching back takes 1.9 ns, interrupts off and on 4.4.
 
@@ -95,7 +96,7 @@ KVM on one core of an AMD CPU, in a virtual machine that runs in another one. Te
 - What a tick costs without a virtual machine, and so how short a turn can be there.
 - More than one CPU: whose turn it is on which, and what holding back means then.
 - Priorities, and tasks that wait for devices.
-- Why the second pass over 4 MiB stays slow when 8 tasks take turns.
+- Why the second pass over 4 MiB stays slow when 2 or 8 tasks take turns.
 - Whether the time to wake up from a halt follows the limit up to which KVM waits in a loop. It fits, but the limit was not changed.
 - Finding a missing protection by cutting off after every instruction was done for pieces of up to 195 places. For a whole kernel it would take too long, and which places can be left out is not known.
 
