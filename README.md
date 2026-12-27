@@ -3,7 +3,7 @@
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
 
-2026-12-27: started. In the kernel tasks give up the CPU, are asked by a mark, or are cut off by the timer. What goes wrong in each way has been tried, also cut off after every instruction. The measuring code is there. Mistakes in the kernel and the numbers are still to come.
+2026-12-27: started. In the kernel tasks give up the CPU, are asked by a mark, or are cut off by the timer. What goes wrong in each way has been tried, also cut off after every instruction. The measuring code is there, the numbers are still to come.
 
 ## Questions
 
@@ -60,6 +60,7 @@ In the kernel, with KVM and without:
 - A task that gives up needs none of its vector registers back, but the way of rounding. Without saving the two control words the next task calculates with the rounding of the one before.
 - Four tasks that hold one lock most of the time and wait for it in a loop: cut off at once, only the first one ever had it. Asked first and cut off one tick later, all four had it equally often, and nobody was cut off while holding it.
 - When nobody is ready the CPU halts. 3 tasks that sleep 20 times each never woke too early.
+- 99 mistakes were put into the kernel, one at a time. 96 were noticed by a boot, the other three change nothing that could be seen: [mistakes.md](docs/mistakes.md).
 - What goes wrong in which way, 91 tries in one boot: [tries.md](docs/tries.md). Giving up and asked: one task that never looks keeps the CPU for good. Cut off: nobody can keep it, but an addition in memory is no longer right, and who waits in a loop for a lock whose holder was cut off loses a whole turn.
 - 100 cuts lost more than 100 million additions. A task that is cut off between reading and writing writes its old number over all that the others have added since.
 - With the trap flag a task can be cut off after each instruction of a piece of code, one after the other. An addition in memory was wrong at 3 of 9 places. With interrupts off, with switching held back and with a lock it was right at every place, and so was a call that gives up, at 195 places.

@@ -49,6 +49,54 @@ With these values it takes about three minutes.
 
 An argument restricts it to the mistakes with that text in their name. The list of mistakes and the reasons for those without effect are in the script. It fails if any other mistake is not noticed, or if a mistake no longer fits the code.
 
+## Kernel
+
+Each mistake was put in alone, the kernel was built and booted, with KVM and without. The tries of [tries.md](tries.md) had to notice it.
+
+| Part | Mistakes | Noticed | No effect | What noticed most of them first |
+|---|---|---|---|---|
+| the switch that is a call, first stack | 8 | 8 | 0 | comparing registers with nothing but the switch in between |
+| the interrupt that returns with another frame | 19 | 19 | 0 | comparing registers |
+| the interrupt that calls the switch | 10 | 10 | 0 | comparing registers, an exception |
+| interrupts on and off | 13 | 13 | 0 | a check in the kernel, the limit of the boot |
+| stacks | 7 | 6 | 1 | a check in the kernel, the CPU starts again |
+| vector registers | 14 | 14 | 0 | the way of rounding, comparing vector registers |
+| the timer and its controller | 8 | 7 | 1 | the limit of the boot |
+| whose turn, the mark, holding back, starting again | 17 | 16 | 1 | additions, a task that never gives up, a cut after every instruction |
+| what protects an addition in the tries | 3 | 3 | 0 | a cut after every instruction |
+| all | 99 | 96 | 3 | |
+
+The numbers are the same with KVM and without. 8 of the 96 were noticed first by something else in the two.
+
+No effect:
+
+| Mistake | Why |
+|---|---|
+| the number of an ended task is free before the CPU has left its stack | Interrupts are off until the CPU is on another stack, and there is no second CPU that could start a task before |
+| the old interrupt controller is not touched | The firmware has masked all its lines already |
+| the mark of the run before is still there at the start | A run starts with a call that takes it away. Only the measuring code looks at it without that |
+
+- Half of the mistakes that a try or a check noticed were noticed within 1.7 s after the start of the kernel, 2.1 s without KVM, the last one after 11 s.
+- 13 with KVM and 12 without were noticed only because the boot did not end within its limit, 30 and 60 s. Most of them are about interrupts that stay off and a timer that is not set. Nothing says then what is wrong, only which try was the last to finish.
+- Not every boot has to go like this. Each mistake was booted once or twice with KVM and once without, and some need a cut at a certain place.
+- Not tried: two mistakes at once, more than one CPU, a machine that is not virtual.
+
+### Holes in the tries
+
+At first 88 of 98 were noticed. The three without effect are among the ten others. For the other seven there are tries or checks now:
+
+- the timer is set to twice the time, or to one count too few
+- the kernel does not note that the timer has come
+- the first stack of a task is not aligned, in both forms
+- the mark stays after a task was cut off
+- the count of what holds switching back stays from the run before
+
+### To repeat
+
+    tests/kernel_mistakes.py kvm
+
+About half an hour, without KVM (`tcg`) a little more, if nothing else runs. A number, a list like `3,10-20` or a part of a name restricts it. `tests/kernel_mistakes.py list` only looks whether each mistake still fits the code.
+
 ## Measuring
 
 A mistake in code that measures gives a number that looks like any other. Each one was put in alone and the part of the kernel that has it was booted with KVM.
