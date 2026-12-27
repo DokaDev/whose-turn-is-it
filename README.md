@@ -55,14 +55,14 @@ In the kernel, with KVM and without:
 - 8 tasks that give up 1000 to 8000 times each, end at different times and are started a second time: 72000 turns in the right order, no register changed.
 - Comparing registers around "give up" does not test the switch. With two registers swapped in it the boot hung without a word about registers: the compiler's own code between the task and the switch uses them too. The registers have to be compared with nothing but the switch in between.
 - A task that runs over its stack ends in a double fault, and the address on the guard page says which task it was.
-- Cut off by the timer, in both forms: all 15 general registers and the flags come back as they were, over 370 to 390 cuts each, turns of 1 ms. Two registers swapped in the entry of the interrupt, or the direction flag not cleared there, are noticed.
+- Cut off by the timer, in both forms: all 15 general registers and the flags come back as they were, over 407 to 414 cuts each, turns of 1 ms. Two registers swapped in the entry of the interrupt, or the direction flag not cleared there, are noticed.
 - Vector registers of 128 and 256 bits do not survive a cut by themselves. Saved with `XSAVE`, for all tasks or only for those that said they use them, no word changed.
 - A task that gives up needs none of its vector registers back, but the way of rounding. Without saving the two control words the next task calculates with the rounding of the one before.
-- Four tasks that hold one lock most of the time and wait for it in a loop: cut off at once, only the first one ever had it. Asked first and cut off one tick later, all four had it equally often, and nobody was cut off while holding it.
+- Four tasks that hold one lock most of the time and wait for it in a loop: cut off at once, only the first one ever had it. Asked first and cut off one tick later, all four had it about equally often, and nobody was cut off while holding it.
 - When nobody is ready the CPU halts. 3 tasks that sleep 20 times each never woke too early.
 - 99 mistakes were put into the kernel, one at a time. 96 were noticed by a boot, the other three change nothing that could be seen: [mistakes.md](docs/mistakes.md).
 - What goes wrong in which way, 91 tries in one boot: [tries.md](docs/tries.md). Giving up and asked: one task that never looks keeps the CPU for good. Cut off: nobody can keep it, but an addition in memory is no longer right, and who waits in a loop for a lock whose holder was cut off loses a whole turn.
-- 100 cuts lost more than 100 million additions. A task that is cut off between reading and writing writes its old number over all that the others have added since.
+- With KVM about 100 cuts lost 46 to 175 million additions, about four of five. A task that is cut off between reading and writing writes its old number over all that the others have added since.
 - With the trap flag a task can be cut off after each instruction of a piece of code, one after the other. An addition in memory was wrong at 3 of 9 places. With interrupts off, with switching held back and with a lock it was right at every place, and so was a call that gives up, at 195 places.
 
 ## Measurements
