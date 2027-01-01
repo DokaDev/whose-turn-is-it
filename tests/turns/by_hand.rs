@@ -2,7 +2,7 @@
 //! The rules that are easy to get wrong, written out. Only the library, without the slow version:
 //! both could have the same rule wrong.
 
-use whose_turn_is_it::{Error, State, Tasks};
+use context_switching::{Error, State, Tasks};
 
 /// All started in the order of their numbers, and task 0 runs since time 0.
 fn all_started<const TASKS: usize, const LOCKS: usize>(turn: u64) -> Tasks<TASKS, LOCKS> {

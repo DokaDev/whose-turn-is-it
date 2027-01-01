@@ -13,7 +13,7 @@ use core::sync::atomic::{
     compiler_fence,
 };
 
-use whose_turn_is_it::{Error, State, Tasks};
+use context_switching::{Error, State, Tasks};
 
 use crate::cpu::{self, InterruptsOff, Shared};
 use crate::exceptions::set_handler;

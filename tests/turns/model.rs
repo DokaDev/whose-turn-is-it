@@ -2,7 +2,7 @@
 //! The rules once more, slow and sharing no code with the library: no links between tasks, only
 //! when each one came into its state, and searching.
 
-use whose_turn_is_it::{Error, State};
+use context_switching::{Error, State};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {

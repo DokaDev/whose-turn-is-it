@@ -2,7 +2,7 @@
 
 ## Parts used
 
-- The loader and the machine of [first-light](https://github.com/DokaDev/first-light), as a submodule.
+- The loader and the machine of [uefi-elf-loader](https://github.com/DokaDev/uefi-elf-loader), as a submodule.
 - The page tables of the loader stay in use. Stacks are segments of the kernel image with a gap below each.
 - The timer is the one in the local interrupt controller of the CPU, in the mode where its registers are model specific registers. Then no device memory has to be mapped. The old interrupt controller is moved away from the exceptions and masked.
 

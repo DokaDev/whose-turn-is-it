@@ -4,7 +4,7 @@
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use whose_turn_is_it::{Error, State};
+use context_switching::{Error, State};
 
 use crate::cpu::{self, InterruptsOff};
 use crate::known;

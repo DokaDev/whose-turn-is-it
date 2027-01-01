@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What the loader hands over: docs/boot-info.md v0.1 of first-light, section 2.
+//! What the loader hands over: docs/boot-info.md v0.1 of uefi-elf-loader, section 2.
 //! Addresses are physical unless a comment says otherwise.
 
 use core::mem::{align_of, offset_of, size_of};

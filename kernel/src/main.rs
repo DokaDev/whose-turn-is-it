@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Started by the loader of first-light. Lets several tasks share the CPU.
+//! Started by the loader of uefi-elf-loader. Lets several tasks share the CPU.
 #![no_std]
 #![no_main]
 

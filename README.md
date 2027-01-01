@@ -1,4 +1,4 @@
-# whose-turn-is-it
+# context-switching
 
 Research notes: several tasks on one CPU, that give it up by themselves or are cut off by a timer, x86_64.
 Both ways run in the same kernel, with the same tasks.
@@ -18,7 +18,7 @@ Not looked at: priorities, more than one CPU, programs outside the kernel, waiti
 
 ## Known before the start
 
-From the notes of [first-light](https://github.com/DokaDev/first-light) and [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose):
+From the notes of [uefi-elf-loader](https://github.com/DokaDev/uefi-elf-loader) and [page-table-protection](https://github.com/DokaDev/page-table-protection):
 
 - The loader enters the kernel with interrupts off and without an interrupt table. Interrupt controllers and timers are as the firmware left them.
 - It does not map the registers of devices.

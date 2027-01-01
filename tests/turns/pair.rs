@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The library and the slow version, side by side.
 
-use whose_turn_is_it::{Error, Tasks};
+use context_switching::{Error, Tasks};
 
 use crate::model::{Call, Model};
 

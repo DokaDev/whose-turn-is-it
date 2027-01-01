@@ -11,7 +11,7 @@ use core::hint::black_box;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
-use whose_turn_is_it::Tasks;
+use context_switching::Tasks;
 
 use crate::exceptions::set_handler;
 use crate::known;

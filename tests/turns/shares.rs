@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! How far the times that the tasks have had the CPU are apart, looked at in every unit of time.
 
-use whose_turn_is_it::Tasks;
+use context_switching::Tasks;
 
 const TURN: u64 = 10;
 

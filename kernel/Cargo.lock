@@ -3,12 +3,12 @@
 version = 4
 
 [[package]]
+name = "context-switching"
+version = "0.1.0"
+
+[[package]]
 name = "kernel"
 version = "0.1.0"
 dependencies = [
- "whose-turn-is-it",
+ "context-switching",
 ]
-
-[[package]]
-name = "whose-turn-is-it"
-version = "0.1.0"

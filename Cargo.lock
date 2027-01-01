@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "whose-turn-is-it"
+name = "context-switching"
 version = "0.1.0"

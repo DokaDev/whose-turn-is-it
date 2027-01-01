@@ -20,7 +20,7 @@ check:
 test:
 	./dev cargo test
 
-# In QEMU with the loader of first-light. Needs /dev/kvm; tools/boot.sh tcg does not.
+# In QEMU with the loader of uefi-elf-loader. Needs /dev/kvm; tools/boot.sh tcg does not.
 boot:
 	tools/boot.sh kvm
 	for run in $(RUNS); do tools/boot.sh kvm 256 $$run || exit 1; done

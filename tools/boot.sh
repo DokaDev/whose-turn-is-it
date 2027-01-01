@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build the kernel, start it in QEMU with the loader of first-light, print the serial output:
+# Build the kernel, start it in QEMU with the loader of uefi-elf-loader, print the serial output:
 #   tools/boot.sh [kvm|tcg] [MiB] [run]
 # A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
 #     page-fault      ends in the report of a page fault
@@ -18,9 +18,9 @@ esac
 case $run in measure*) limit=$((limit * 3)) ;; esac
 limit=${BOOT_LIMIT:-$limit}
 root=$(cd "$(dirname "$0")/.." && pwd)
-loader=$root/first-light
+loader=$root/uefi-elf-loader
 if [ ! -e "$loader/dev" ]; then
-    echo "boot.sh: first-light/ is empty, fetch it with: git submodule update --init" >&2
+    echo "boot.sh: uefi-elf-loader/ is empty, fetch it with: git submodule update --init" >&2
     exit 2
 fi
 
@@ -33,7 +33,7 @@ cd "$loader"
 ./dev sh -c 'zig build loader &&
     tools/mkimage.sh build/kernel.img zig-out/bin/BOOTX64.efi build/kernel.elf'
 
-# The same virtual machine as in tests/machine.py of first-light.
+# The same virtual machine as in tests/machine.py of uefi-elf-loader.
 status=0
 # shellcheck disable=SC2016
 ./dev sh -c 'cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/vars.fd
